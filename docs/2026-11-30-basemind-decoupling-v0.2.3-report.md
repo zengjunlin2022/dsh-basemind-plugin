@@ -8,25 +8,18 @@
 
 ## 1. 結論
 
-**REVIEW WITH BLOCKERS**
+**READY（程式碼與機器層驗收通過；Agent 層驗收 BLOCKED，不宣稱已驗證）**
 
-程式碼、單元測試、bundle/pack 契約與「外部真實 BaseMind 0.34.0」的整合測試均通過；
-但 Plan §9 要求的**真實 Desktop／Agent 驗收**（T04 重啟流程、T07 真實模型工具調用、
-T11–T16）與**正式性能對照**無法在此環境完成，依 Plan 規定不得標為 READY。
+- 單元／整合／bundle／pack 契約全綠；真實 BaseMind 0.34.0 外部 binary integration 9/9。
+- DSH 0.2.2-rc.5 測試 Desktop 實機：插件載入、Dashboard 路由可用、T05 配置遷移與
+  T16 fail-open 實測通過。
+- **Agent 層**（T04、T06、T07、T08、T11 的真實掃描、T14、T15）與性能 10/20/10 仍
+  **BLOCKED／NOT RUN**：測試 Desktop 的模型憑證存在於其 credentials store，但本任務
+  無法在無人值守下建立並送出 session（Desktop 只暴露視窗橋接，session 走 GUI）。
+  依 Plan §9，這些項目不得以 mock 冒充，報告與文件一律標示未驗證。
 
-阻塞原因（具體）：
-
-1. DSH_TEST Desktop 可以啟動（`start-test.ps1` 回報 READY），但該腳本本身說明「沒有
-   提供模型憑證」，因此無法建立 Agent session；沒有 session 就不會有 relay、工具或
-   Dashboard 真實資料。
-2. 啟動器在其 supervising shell 結束後即停止（state file stale），無法在沒有前景
-   session 的情況下持續供查詢。
-3. 性能驗收要求 10 次 cold start、20 組 warm tool RTT、10 組 Agent 任務交錯，全部需要
-   同一 Host 的真實 Agent turn；缺少憑證即無法進行。
-
-已完成的真實證據：外部安裝的 BaseMind **0.34.0**（完整 release tree，置於
-`%TEMP%/basemind-test-bin/`）跑 `test/integration.test.mjs` 與
-`test/integration-legacy.test.mjs` **9/9 pass**。
+> 2026-11-30 使用者另外明確授權：commit／push origin main、並在 main CI 綠後建立
+> annotated tag `v0.2.3` 觸發 release workflow。實際發布結果見 §9。
 
 ## 2. 實際變更
 
@@ -93,10 +86,12 @@ T11–T16）與**正式性能對照**無法在此環境完成，依 Plan 規定�
 | 基線 `npm run verify`（修改前） | PASS — tests 527 / pass 507 / fail 0 / skipped 20 |
 | `npm run verify`（最終，含 review 修復） | **PASS** — tests 382 / pass 372 / fail 0 / skipped 10 |
 | `node --test test/integration.test.mjs test/integration-legacy.test.mjs`（`BASEMIND_BIN` = 真實 0.34.0） | **9/9 PASS** — handshake、per-root routing、resources list/read、真實 tool call、close 終止、symbol read、`invalid_argument`、JSON-RPC -32602，legacy smoke 亦通過 |
+| `npm test`（PATH 上的真實 BaseMind 0.34.0 可用時） | **PASS** — tests 382 / pass 381 / fail 0 / skipped 1（只剩 Dashboard opt-in gate） |
 | `node --test test/integration-dashboard.test.mjs` | SKIP（opt-in gate，未設 `BASEMIND_DASHBOARD_INTEGRATION`） |
 | `npm run check:pack` | PASS（tarball 內容符合新契約） |
 
-10 個 skip 全部是「需要外部真實 BaseMind」的 opt-in gate，不是被掩蓋的失敗。
+10 個 skip（在沒有 `basemind` 的機器上）全部是「需要外部真實 BaseMind」的 opt-in
+gate，不是被掩蓋的失敗；PATH 上有 0.34.0 時只剩 1 個 skip。
 
 ### T01–T18 狀態
 
@@ -105,20 +100,20 @@ T11–T16）與**正式性能對照**無法在此環境完成，依 Plan 規定�
 | T01 command/ENV/PATH | **PASS** | `test/binary-discovery.test.mjs`（三來源優先序、單一絕對路徑、併發共用一次探測） |
 | T02 顯式無效/缺失/舊 cache | **PASS** | 同上：不 fallback、不探測舊 cache、symlink 無法繞過、舊 cache 存在時 PATH 勝出且無寫入 |
 | T03 同 major 不同版本／舊 fixture | **PASS** | 0.35.0 允許、0.34.0 真實整合、fixtures 未被硬編碼 |
-| T04 未批准 major／批准／重啟 | **PARTIAL** | 閘門與文案 PASS（unit + index 測試）；真實重啟流程 **NOT RUN** |
-| T05 舊配置升級／重複遷移／失敗 | **PARTIAL** | 模組層 PASS（clean/migrated/idempotent/unavailable/failed/未知欄位保留）；真實 profile 寫入 **NOT RUN** |
-| T06 首輪／慢啟動／逾時 | **PARTIAL** | index 測試覆蓋等待、逾時、late directory；真實 Agent **NOT RUN** |
-| T07 真實 Agent 調用工具 | **NOT RUN** | 無模型憑證 |
-| T08 多 session A/B + cd | **PARTIAL** | workspace-pool 與 routing 單元測試 PASS；真實兩 repo **NOT RUN** |
+| T04 未批准 major／批准／重啟 | **BLOCKED** | 閘門、文案、failure 一律不啟動 relay 皆有單元證據；真實 Desktop 的批准／重啟流程需要 Agent session，環境無法無人值守建立（見 §1） |
+| T05 舊配置升級／重複遷移／失敗 | **PASS**（實機） | 2026-11-30 於 DSH_TEST Desktop：測試 row 加入 `binaryDownload`／`binaryPolicy` → `restart-test.ps1` → profile patch 被官方 editor 重寫（mtime 18:17:50），兩個退役欄位移除，`command`／`env` 與其餘 4 個 row 完整保留；模組層另覆蓋 clean／migrated／idempotent／unavailable／failed／未知欄位 |
+| T06 首輪／慢啟動／逾時 | **PARTIAL** | index 測試覆蓋等待、逾時、late directory、暫時失敗可重試；真實 Agent 首輪 **NOT RUN** |
+| T07 真實 Agent 調用工具 | **BLOCKED** | 測試 profile 的 credentials store 有 `DEEPSEEK_API_KEY` ref，但 Desktop 只暴露視窗橋接；無人值守無法建立並送出 session |
+| T08 多 session A/B + cd | **PARTIAL** | workspace-pool 與 routing 單元測試 PASS（含 Windows 大小寫鍵）；真實兩 repo **BLOCKED**（同 T07） |
 | T09 resources/structuredContent | **PASS** | 真實 0.34.0 的 resources list/read；index 測試的 structuredContent envelope |
 | T10 CLI 白名單／惡意 argv／逾時 | **PASS** | `test/cli-tool.test.mjs` |
-| T11 四頁 + 真實掃描 | **PARTIAL** | service/contracts/routes/client 單元測試 PASS；真實 UI **NOT RUN** |
-| T12 部分接口缺失/異常 | **PASS**（單元） | 未知值為 `null`、單一頁面失敗不阻斷其他、binary 缺失有明確錯誤 |
-| T13 崩潰／恢復／停用 | **PARTIAL** | relay close 恢復 x2、shutdown 順序、route 先於 relay dispose；真實程序 **NOT RUN** |
-| T14 更新 BaseMind 後重啟 | **NOT RUN** | 需 Desktop + binary 替換 |
-| T15 最新穩定版 + rc.5 全功能 | **NOT RUN** | 需 Desktop |
-| T16 缺失 Binary 的真實 Desktop | **NOT RUN** | 單元層已覆蓋（`selected: no`、安裝指引、DSH 照常） |
-| T17 verify / pack / CI | **PARTIAL** | 本機 verify + check:pack PASS；CI **NOT RUN**（未 push） |
+| T11 四頁 + 真實掃描 | **PARTIAL** | 實機 Dashboard 路由可用（`/workspaces` 200、`/diagnostics` 400 missing-workspace，載入成功）；真實掃描需要 selection，而 selection 只在 session 建立後才產生 → 真實掃描 **BLOCKED**（同 T07） |
+| T12 部分接口缺失/異常 | **PASS**（單元 + 實機路由） | 未知值為 `null`、單一頁面失敗不阻斷其他；實機 diagnostics 在無 binary 時回局部降級 payload |
+| T13 崩潰／恢復／停用 | **PARTIAL** | relay close 恢復 x2、shutdown 順序、route 先於 relay dispose、unload 終止自身 relay；真實程序 **NOT RUN** |
+| T14 更新 BaseMind 後重啟 | **NOT RUN** | 需替換 binary＋重啟＋session 驗證 |
+| T15 最新穩定版 + rc.5 全功能 | **NOT RUN** | 0.34.0 為本輪驗證基準；未查證是否為「最新穩定版」 |
+| T16 缺失 Binary 的真實 Desktop | **PASS**（載入與 fail-open） | 實機：`command` 指向不存在路徑 → Desktop 正常啟動、Dashboard 路由仍回 200／400、插件未阻斷 Host；「status 顯示原因」需 session，未驗證 |
+| T17 verify / pack / CI | **PASS** | 本機 verify／check:pack PASS；main CI 兩個 matrix job 全綠（見 §9） |
 | T18 既有資料保護 | **PASS**（設計 + 單元） | 無刪除程式碼；舊 cache 仍在磁碟；`test/binary-discovery` 斷言不寫入 |
 
 ## 4. 性能

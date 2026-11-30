@@ -851,14 +851,38 @@ function trackRelays(ctx) {
   const spawn = ctx.subprocess.spawn
   ctx.subprocess.spawn = (spec) => {
     const handle = spawn(spec)
-    const argv = Array.isArray(spec.argv) ? spec.argv.map((part) => String(part)) : []
-    if (argv.some((part) => part.includes('fake-basemind') && part.includes('serve'))) {
-      relays.push(handle)
-    }
+    if (isRelayArgv(spec.argv)) relays.push(handle)
     return handle
   }
   return relays
 }
+
+/**
+ * True when one spawn argv starts a relay rather than the `--version` probe.
+ *
+ * The launcher shape differs by platform: a real executable is spawned as
+ * `[launcher, 'serve', '--root', '.']`, while a Windows `.cmd` launcher is one
+ * cmd.exe payload string `"… fake-basemind.cmd serve --root ."`. Both must count,
+ * and neither platform's `--version` probe may.
+ * @param {unknown} argv
+ * @returns {boolean}
+ */
+function isRelayArgv(argv) {
+  if (!Array.isArray(argv)) return false
+  const parts = argv.map((part) => String(part))
+  if (parts.some((part) => part.includes('--version'))) return false
+  return parts.some((part) => part.includes('fake-basemind'))
+}
+
+test('relay detection matches every launcher shape and never the version probe', () => {
+  assert.equal(isRelayArgv(['/usr/bin/fake-basemind.sh', 'serve', '--root', '.']), true, 'POSIX direct exec')
+  assert.equal(isRelayArgv(['cmd.exe', '/d', '/s', '/c', 'C:\\x\\fake-basemind.cmd serve --root .']), true, 'Windows cmd wrapper')
+  assert.equal(isRelayArgv(['C:\\x\\fake-basemind.cmd', 'serve', '--root', '.']), true, 'direct .cmd shape')
+  assert.equal(isRelayArgv(['/usr/bin/fake-basemind.sh', '--version']), false, 'POSIX probe')
+  assert.equal(isRelayArgv(['cmd.exe', '/d', '/s', '/c', 'C:\\x\\fake-basemind.cmd --version']), false, 'Windows probe')
+  assert.equal(isRelayArgv(['node', 'server.mjs']), false)
+  assert.equal(isRelayArgv(undefined), false)
+})
 
 test('a relay that closed on its own is replaced on the next call (F1)', async (t) => {
   const ctx = createFakeContext()
