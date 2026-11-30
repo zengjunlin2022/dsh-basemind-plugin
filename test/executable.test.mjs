@@ -7,7 +7,7 @@ import {
   isWindowsScript,
   assertCmdWrappable,
   buildLaunchArgv,
-  resolveLaunch,
+  buildRelayLaunch,
   readVersion,
 } from '../lib/executable.js';
 
@@ -32,9 +32,9 @@ async function withEnv(key, value, fn) {
 }
 
 // The release and compatibility workflows export BASEMIND_BIN so the real
-// integration suites can find a binary. `resolveLaunch` gives that override
-// precedence over the default command, so every unit test here must start
-// without it; the two tests that exercise the override set it themselves.
+// integration suites can find a binary. Discovery gives that override precedence
+// over the default command, so every unit test here must start without it; the
+// tests that exercise the override set it themselves.
 const INHERITED_BASEMIND_BIN = process.env.BASEMIND_BIN;
 
 beforeEach(() => {
@@ -225,16 +225,12 @@ test('buildLaunchArgv treats .cmd as a plain file off Windows', () => {
   assert.equal(launch.mode, 'direct');
 });
 
-// ----------------------------------------------------------------- resolveLaunch ---
+// ---------------------------------------------------------- buildRelayLaunch ---
 
-/**
- * Fake ctx.subprocess.resolveExecutable backed by a fixed lookup table.
- * @param {Record<string, string>} table
- */
-function createResolveCtx(table = {}) {
-  /** @type {{ command: string, env: any, signal: any }[]} */
+/** Fake ctx whose resolveExecutable maps a command to an absolute interpreter. */
+function createComspecCtx(table = {}) {
   const calls = [];
-  const ctx = {
+  return {
     calls,
     subprocess: {
       async resolveExecutable(command, env, signal) {
@@ -244,195 +240,72 @@ function createResolveCtx(table = {}) {
       },
     },
   };
-  return ctx;
 }
 
-test('resolveLaunch resolves a .cmd through cmd.exe and strips user --root args', async () => {
-  await withEnv('ComSpec', 'cmd.exe', async () => {
-    const logger = createLogger();
-    const ctx = createResolveCtx({
-      basemind: 'C:\\tools\\basemind.cmd',
-      'cmd.exe': 'C:\\Windows\\System32\\cmd.exe',
-    });
-    const root = 'D:\\work space\\repo';
-    const launch = await resolveLaunch({
-      config: {
-        command: 'basemind',
-        args: ['serve', '--root', 'D:\\other', '--root=D:\\other2', '--verbose'],
-      },
-      ctx,
-      root,
-      platform: 'win32',
-      logger,
-    });
-
-    assert.equal(launch.mode, 'cmd-wrapper');
-    assert.equal(launch.exe, 'C:\\tools\\basemind.cmd');
-    assert.equal(launch.provisioning, false);
-    assert.equal(launch.comspec, 'C:\\Windows\\System32\\cmd.exe');
-    assert.deepEqual(launch.argv, [
-      'C:\\Windows\\System32\\cmd.exe',
-      '/d',
-      '/s',
-      '/c',
-      'C:\\tools\\basemind.cmd serve --verbose --root .',
-    ]);
-
-    const payload = launch.argv[4];
-    assert.match(payload, /--root \.$/);
-    assert.equal(payload.includes('D:\\other'), false);
-    assert.equal(payload.includes('D:\\other2'), false);
-    // root is diagnostics only: never embedded in argv
-    assert.equal(launch.argv.some((token) => token.includes('work space')), false);
-    assert.equal(JSON.stringify(launch.argv).includes('work space'), false);
-
-    // The scrubbed env is exposed for the caller and was passed to resolution.
-    assert.equal(typeof launch.env, 'object');
-    assert.equal(ctx.calls[0].command, 'basemind');
-    assert.equal(ctx.calls[0].env, launch.env);
-    assert.ok(logger.warnings.some((message) => /--root/.test(message)));
-  });
-});
-
-test('resolveLaunch spawns a real .exe directly and appends --root .', async () => {
-  const exe = 'C:\\tools\\basemind.exe';
-  const ctx = createResolveCtx({ [exe]: exe });
-  const launch = await resolveLaunch({
-    config: { command: exe, args: ['serve'] },
-    ctx,
-    root: '/repo',
-    platform: 'win32',
-  });
-
+test('buildRelayLaunch spawns a real .exe directly and appends --root .', async () => {
+  const exe = 'C:/tools/basemind.exe';
+  const ctx = createComspecCtx();
+  const launch = await buildRelayLaunch({ config: { args: ['serve'] }, exe, ctx, platform: 'win32' });
   assert.equal(launch.mode, 'direct');
   assert.equal(launch.comspec, undefined);
-  assert.equal(launch.provisioning, false);
+  assert.equal(launch.exe, exe);
   assert.deepEqual(launch.argv, [exe, 'serve', '--root', '.']);
-  assert.deepEqual(launch.argv.slice(-2), ['--root', '.']);
+  assert.deepEqual(ctx.calls, [], 'the selected executable is never re-resolved');
 });
 
-test('resolveLaunch lets BASEMIND_BIN override the default command', async () => {
-  await withEnv('BASEMIND_BIN', 'C:\\bin\\basemind.exe', async () => {
-    const exe = 'C:\\bin\\basemind.exe';
-    const ctx = createResolveCtx({ [exe]: exe });
-    const launch = await resolveLaunch({ config: { command: 'basemind' }, ctx, root: '/repo' });
-
-    assert.equal(launch.exe, exe);
-    assert.equal(ctx.calls[0].command, exe);
-    assert.deepEqual(launch.argv, [exe, '--root', '.']);
+test('buildRelayLaunch strips user --root args and never embeds a workspace path', async () => {
+  const logger = createLogger();
+  const exe = 'C:/tools/basemind.exe';
+  const launch = await buildRelayLaunch({
+    config: { args: ['serve', '--root', 'D:/other', '--root=D:/other2', '--verbose'] },
+    exe,
+    ctx: createComspecCtx(),
+    logger,
+    platform: 'win32',
   });
+  assert.deepEqual(launch.argv, [exe, 'serve', '--verbose', '--root', '.']);
+  assert.ok(logger.warnings.some((message) => /--root/.test(message)));
 });
 
-test('resolveLaunch prefers an explicit config.command over BASEMIND_BIN', async () => {
-  await withEnv('BASEMIND_BIN', 'C:\\bin\\basemind.exe', async () => {
-    const exe = 'C:\\custom\\basemind.exe';
-    const ctx = createResolveCtx({ [exe]: exe });
-    const launch = await resolveLaunch({ config: { command: exe, args: ['serve'] }, ctx, root: '/repo' });
-
-    assert.equal(launch.exe, exe);
-    assert.equal(ctx.calls[0].command, exe);
-    assert.equal(ctx.calls.length, 1);
-  });
-});
-
-test('resolveLaunch falls back to npx when provisioning is enabled and the command is missing', async () => {
+test('buildRelayLaunch resolves a .cmd through cmd.exe', async () => {
   await withEnv('ComSpec', 'cmd.exe', async () => {
-    const logger = createLogger();
-    const ctx = createResolveCtx({ npx: 'C:\\node\\npx.cmd', 'cmd.exe': 'C:\\Windows\\System32\\cmd.exe' });
-    const launch = await resolveLaunch({
-      config: { command: 'basemind', args: ['serve'], autoProvision: true, npxSpec: 'basemind@0.31.0' },
-      ctx,
-      root: 'D:\\repo',
-      platform: 'win32',
-      logger,
-    });
-
-    assert.equal(launch.provisioning, true);
-    assert.equal(launch.exe, 'C:\\node\\npx.cmd');
+    const exe = 'C:/tools/basemind.cmd';
+    const comspec = 'C:/Windows/System32/cmd.exe';
+    const ctx = createComspecCtx({ 'cmd.exe': comspec });
+    const launch = await buildRelayLaunch({ config: { args: ['serve'] }, exe, ctx, platform: 'win32' });
     assert.equal(launch.mode, 'cmd-wrapper');
-    assert.deepEqual(launch.argv.slice(0, 4), ['C:\\Windows\\System32\\cmd.exe', '/d', '/s', '/c']);
-    assert.equal(launch.argv[4], 'C:\\node\\npx.cmd -y basemind@0.31.0 serve --root .');
-    assert.deepEqual(
-      ctx.calls.map((call) => call.command),
-      ['basemind', 'npx', 'cmd.exe'],
-    );
-    assert.ok(logger.warnings.some((message) => /autoProvision/.test(message)));
+    assert.equal(launch.comspec, comspec);
+    assert.deepEqual(launch.argv, [comspec, '/d', '/s', '/c', `${exe} serve --root .`]);
   });
 });
 
-test('resolveLaunch propagates the original error when provisioning is off', async () => {
-  const ctx = createResolveCtx({});
-  await assert.rejects(
-    resolveLaunch({ config: { command: 'basemind', args: ['serve'] }, ctx, root: '/repo' }),
-    /cannot resolve executable 'basemind'/,
-  );
-  assert.equal(ctx.calls.length, 1);
-});
-
-test('resolveLaunch rethrows the configured-command error when npx is missing too', async () => {
-  const ctx = createResolveCtx({});
-  await assert.rejects(
-    resolveLaunch({ config: { command: 'basemind', autoProvision: true }, ctx, root: '/repo' }),
-    (error) => {
-      assert.match(error.message, /cannot resolve executable 'basemind'/);
-      assert.doesNotMatch(error.message, /npx/);
-      return true;
-    },
-  );
-  assert.deepEqual(
-    ctx.calls.map((call) => call.command),
-    ['basemind', 'npx'],
-  );
-});
-
-test('resolveLaunch falls back to the bare comspec when it cannot be resolved', async () => {
+test('buildRelayLaunch falls back to the bare comspec when it cannot be resolved', async () => {
   await withEnv('ComSpec', 'cmd.exe', async () => {
     const logger = createLogger();
-    const ctx = createResolveCtx({ basemind: 'C:\\tools\\basemind.cmd' });
-    const launch = await resolveLaunch({
-      config: { command: 'basemind', args: ['serve'] },
-      ctx,
-      root: '/repo',
-      platform: 'win32',
-      logger,
-    });
-
+    const exe = 'C:/tools/basemind.cmd';
+    const launch = await buildRelayLaunch({ config: { args: ['serve'] }, exe, ctx: createComspecCtx(), platform: 'win32', logger });
     assert.equal(launch.mode, 'cmd-wrapper');
     assert.equal(launch.comspec, 'cmd.exe');
-    assert.deepEqual(launch.argv, ['cmd.exe', '/d', '/s', '/c', 'C:\\tools\\basemind.cmd serve --root .']);
     assert.ok(logger.warnings.some((message) => /cmd\.exe/.test(message)));
   });
 });
 
-test('resolveLaunch rejects rather than guessing when a .cmd path cannot be wrapped', async () => {
-  const ctx = createResolveCtx({ basemind: 'C:\\Program Files\\basemind.cmd' });
+test('buildRelayLaunch rejects rather than guessing when a .cmd path cannot be wrapped', async () => {
   await assert.rejects(
-    resolveLaunch({ config: { command: 'basemind' }, ctx, root: '/repo', platform: 'win32' }),
+    buildRelayLaunch({ config: {}, exe: 'C:/Program Files/basemind.cmd', ctx: createComspecCtx(), platform: 'win32' }),
     /cannot pass through the cmd\.exe wrapper/,
   );
 });
 
-// ------------------------------------------------------------------- readVersion ---
-
-test('resolveLaunch uses a manager selection verbatim without resolving or provisioning', async () => {
-  const logger = createLogger();
-  const ctx = createResolveCtx({});
-  const selection = { path: 'C:\\Users\\me\\.dsh\\cache\\dsh-basemind-plugin\\managed-binaries\\0.34.0\\windows-x64\\basemind.exe' };
-
-  const launch = await resolveLaunch({
-    config: { command: 'basemind', args: ['serve'], autoProvision: true },
-    ctx,
-    root: 'D:\\repo',
-    selection,
-    platform: 'win32',
-    logger,
+test('buildRelayLaunch exposes the scrubbed child environment', async () => {
+  const launch = await buildRelayLaunch({
+    config: { env: { BASEMIND_DATA_HOME: '/tmp/data' } },
+    exe: '/opt/basemind',
+    ctx: createComspecCtx(),
+    platform: 'linux',
   });
-
-  assert.deepEqual(ctx.calls, [], 'a verified selection must not be re-resolved');
-  assert.equal(launch.exe, selection.path);
-  assert.equal(launch.provisioning, false);
+  assert.equal(launch.env.BASEMIND_DATA_HOME, '/tmp/data');
   assert.equal(launch.mode, 'direct');
-  assert.deepEqual(launch.argv, [selection.path, 'serve', '--root', '.']);
 });
 
 /** Fake ctx whose spawn emits `output` on stdout and then exits. */

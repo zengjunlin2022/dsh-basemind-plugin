@@ -7,9 +7,8 @@ name: BaseMind compatibility
 # happen.
 #
 # Scope: this workflow unpacks an official asset with the system tar/unzip and tests the
-# MCP/CLI CONTRACT of that externally installed binary. It structurally cannot detect a
-# broken managed install — that is `managed-binary.yml`, which lets the plugin download,
-# verify, extract and install the release itself. Keep the two apart when reading results.
+# MCP/CLI CONTRACT of an externally installed binary. It never exercises an installer,
+# because the plugin no longer has one.
 #
 # `basemind_version` lets a maintainer point the version-agnostic suite at an older
 # build (for example 0.33.0). The verb-tool contract suite runs whenever the tested
@@ -49,9 +48,8 @@ jobs:
           # Linux arm64 is NOT in this matrix on purpose. A GitHub-hosted runner label
           # that cannot be scheduled leaves the job queued indefinitely (the job timeout
           # only starts once it runs), and this repository cannot confirm the
-          # `ubuntu-24.04-arm` label from CI. When a maintainer has confirmed it for this
-          # repository, run the arm64 evidence through the managed workflow's opt-in
-          # `include_linux_arm64` input instead of adding an unconditional matrix row here.
+          # `ubuntu-24.04-arm` label from CI. Add the row back here once a maintainer has
+          # confirmed the label for this repository.
           # macOS runners are arm64, and the aarch64 asset is the only macOS build
           # BaseMind publishes.
           - os: macos-15

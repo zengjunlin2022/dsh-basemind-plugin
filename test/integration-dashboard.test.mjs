@@ -20,20 +20,23 @@ import { createDashboardService } from '../lib/dashboard/service.js'
  *   BASEMIND_DASHBOARD_DATA_HOME=<isolated basemind data home>
  *   BASEMIND_BIN=<optional explicit binary>
  */
+/**
+ * The gate runs an externally installed binary. v0.2.3 has no managed cache to fall
+ * back to, so the caller names the executable explicitly.
+ */
 function binaryPath() {
-  if (typeof process.env.BASEMIND_BIN === 'string' && process.env.BASEMIND_BIN !== '') return process.env.BASEMIND_BIN
-  const cache = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
-  const platform = process.platform === 'win32' ? 'windows-x64' : process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64'
-  const binary = process.platform === 'win32' ? 'basemind.exe' : 'basemind'
-  return path.join(cache, 'cache', 'dsh-basemind-plugin', 'managed-binaries', UPSTREAM.version, platform, binary)
+  const configured = typeof process.env.BASEMIND_BIN === 'string' ? process.env.BASEMIND_BIN.trim() : ''
+  if (configured === '') return undefined
+  // A bare name still means "look it up on PATH".
+  return path.isAbsolute(configured) ? configured : undefined
 }
 
 const BINARY = binaryPath()
 const DATA_HOME = process.env.BASEMIND_DASHBOARD_DATA_HOME
 const SKIP = process.env.BASEMIND_DASHBOARD_INTEGRATION !== '1'
   ? 'set BASEMIND_DASHBOARD_INTEGRATION=1 to run the real BaseMind Dashboard gate'
-  : !fs.existsSync(BINARY)
-    ? 'no BaseMind binary at ' + BINARY
+  : BINARY === undefined
+    ? 'set BASEMIND_BIN to an existing basemind executable'
     : DATA_HOME === undefined || DATA_HOME === ''
       ? 'set BASEMIND_DASHBOARD_DATA_HOME to an isolated data home that holds the grammar bundle'
       : false
@@ -69,9 +72,10 @@ const SELECTION = {
   source: 'test',
   path: BINARY,
   version: UPSTREAM.version,
+  major: 0,
+  approvedMajor: 0,
   compatible: true,
   verified: true,
-  policy: 'exact',
   reason: 'match',
 }
 

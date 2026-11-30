@@ -10,8 +10,6 @@ import {
 const SAMPLE = {
   ready: true,
   serverName: 'basemind',
-  version: '0.34.0',
-  source: 'path',
   cliToolName: 'mcp__basemind__cli',
 }
 
@@ -45,21 +43,19 @@ test('no bootstrap text is produced until the binary is ready', () => {
   assert.equal(bootstrapText({ ready: false, serverName: 'basemind', version: '0.34.0' }), '')
 })
 
-test('the ready text carries the server, version, source and CLI tool name', () => {
+test('the ready text carries the server and CLI tool name but no version or path', () => {
   const text = bootstrapText(SAMPLE)
   assert.ok(text.includes('workspace-aware MCP server "basemind"'))
-  assert.ok(text.includes('BaseMind 0.34.0'))
-  assert.ok(text.includes('binary source: path'))
   assert.ok(text.includes('mcp__basemind__cli'))
-  assert.ok(text.includes("Use the tools' own instructions first"))
-  assert.ok(text.includes('Do not invoke a bare'))
-  assert.ok(text.includes('PATH'))
+  assert.ok(text.includes("Use the tools' own instructions"))
   assert.ok(text.includes('read/grep/glob and shell tools'))
   assert.doesNotMatch(text, /read\/grep\/glob\/bash/, 'the shell name is platform-specific; never hardcode one')
   assert.ok(text.includes('index_unavailable'))
-  assert.ok(text.includes('workspace this session is working in'))
-  assert.ok(text.includes('skill tool'))
-  assert.ok(text.includes('upgrade --plan'))
+  assert.ok(text.includes('workspace this session works in'))
+  assert.ok(text.includes('`basemind` skill'))
+  assert.doesNotMatch(text, /upgrade --plan/, 'the bootstrap must not enumerate CLI verbs')
+  assert.doesNotMatch(text, /0\.34\.0/, 'no version-specific guidance')
+  assert.doesNotMatch(text, /binary source/, 'no dynamic binary provenance in the prompt')
 })
 
 test('the text is short, deterministic and free of instructions fragments and paths', () => {
@@ -77,12 +73,10 @@ test('the text is short, deterministic and free of instructions fragments and pa
   assert.equal(/\d{4}-\d{2}-\d{2}/.test(first), false)
 })
 
-test('the CLI tool name defaults from the server name and missing fields say unknown', () => {
+test('the CLI tool name defaults from the server name', () => {
   const text = bootstrapText({ ready: true, serverName: 'mind' })
   assert.ok(text.includes('server "mind"'))
   assert.ok(text.includes('mcp__mind__cli'))
-  assert.ok(text.includes('BaseMind unknown'))
-  assert.ok(text.includes('binary source: unknown'))
 })
 
 test('sectionNameFor names a distinct bootstrap section', () => {

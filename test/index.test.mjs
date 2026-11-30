@@ -308,18 +308,15 @@ function createFakeContext({
 }
 
 /**
- * Row config that launches the scripted MCP server with the ambient node binary.
+ * Row config that runs the checked-in fake BaseMind launcher. The launcher answers
+ * `--version` with `basemind 0.34.0`, so discovery selects it for real.
  * `agent-first` keeps the eager-discovery tests unchanged; the shipped default is
  * `agent`, which is covered by its own tests.
  */
 function fakeSettings(extra = {}) {
   return {
-    command: process.execPath,
-    args: [FAKE_SERVER],
-    // Unit tests never touch the network or the user's managed cache: the
-    // scripted MCP server is an "any" binary, and downloading is off.
-    binaryPolicy: 'any',
-    binaryDownload: false,
+    command: fakeBasemind(),
+    args: ['serve'],
     discoveryRoot: 'agent-first',
     env: { FAKE_MCP_IGNORE_STDIN_CLOSE: '1', ...(extra.env ?? {}) },
     ...extra,
@@ -658,7 +655,7 @@ test('the shipped discoveryRoot default starts nothing before a session exists',
   // directory; the default mode must not index it before a session picks a root.
   const ctx = createFakeContext({ defaultDirectory: ROOT_A })
   t.after(() => unload(ctx))
-  apply(ctx, { command: process.execPath, args: [FAKE_SERVER], binaryPolicy: 'any', binaryDownload: false })
+  apply(ctx, { ...fakeSettings(), discoveryRoot: 'agent' })
 
   await new Promise((resolve) => setTimeout(resolve, 200))
   assert.equal(ctx.spawned.filter((handle) => handle.stdin !== null).length, 0, 'no relay was spawned')
@@ -756,10 +753,10 @@ test('a 0.34 fixable error reaches the model with its code', async (t) => {
 })
 
 
-test('a verified binary registers the CLI tool, bootstrap text, official skills and /basemind-status', async (t) => {
+test('a selected binary registers the CLI tool, bootstrap text, the basemind skill and /basemind-status', async (t) => {
   const ctx = createFakeContext()
   t.after(() => unload(ctx))
-  apply(ctx, fakeSettings({ command: fakeBasemind(), args: ['serve'], binaryPolicy: 'exact' }))
+  apply(ctx, fakeSettings())
 
   await waitFor(() => ctx.tools.get('mcp__basemind__cli') !== undefined, { label: 'the CLI tool' })
   assert.ok(ctx.tools.get('mcp__basemind__code'), 'the MCP tools are registered too')
@@ -768,12 +765,13 @@ test('a verified binary registers the CLI tool, bootstrap text, official skills 
   assert.ok(bootstrap, 'the bootstrap section is registered')
   const text = bootstrap.text()
   assert.match(text, /mcp__basemind__cli/)
-  assert.match(text, /0\.34\.0/)
+  assert.doesNotMatch(text, /0\.34\.0/, 'the bootstrap note carries no version-specific text')
 
   assert.equal(ctx.skillProviders.size, 1, 'the skills provider is registered')
   const provider = [...ctx.skillProviders][0]
   const listed = await provider.list()
-  assert.equal(listed.length, 10, 'all ten official skills are listed')
+  assert.equal(listed.length, 1, 'exactly one DSH-specific skill is listed')
+  assert.equal(listed[0].name, 'basemind')
   assert.equal(listed[0].rank, 1000)
   assert.equal(listed[0].provider, 'basemind')
 
@@ -782,7 +780,7 @@ test('a verified binary registers the CLI tool, bootstrap text, official skills 
   const result = await command.handler()
   assert.equal(result.kind, 'success')
   assert.match(result.text, /0\.34\.0/)
-  assert.match(result.text, /present/)
+  assert.match(result.text, /selected\s+: yes/)
 })
 
 test('an unavailable binary registers nothing but keeps /basemind-status usable', async (t) => {
@@ -799,13 +797,14 @@ test('an unavailable binary registers nothing but keeps /basemind-status usable'
   assert.ok(command, '/basemind-status stays available when BaseMind is not')
   const result = await command.handler()
   assert.equal(result.kind, 'success')
-  assert.match(result.text, /present/)
+  assert.match(result.text, /selected\s+: no/)
+  assert.match(result.text, /No usable BaseMind executable/)
 })
 
 test('skills:false and cliTool:false remove those surfaces without touching the relay', async (t) => {
   const ctx = createFakeContext()
   t.after(() => unload(ctx))
-  apply(ctx, fakeSettings({ command: fakeBasemind(), args: ['serve'], binaryPolicy: 'exact', skills: false, cliTool: false }))
+  apply(ctx, fakeSettings({ skills: false, cliTool: false }))
 
   await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'the MCP tools' })
   assert.equal(ctx.tools.get('mcp__basemind__cli'), undefined)
@@ -816,10 +815,10 @@ test('skills:false and cliTool:false remove those surfaces without touching the 
   assert.doesNotMatch(bootstrap.text(), /long-form playbook/, 'skills:false must not advertise the basemind skill')
 })
 
-test('the CLI tool runs the same verified binary as the relay', async (t) => {
+test('the CLI tool runs the same binary as the relay', async (t) => {
   const ctx = createFakeContext()
   t.after(() => unload(ctx))
-  apply(ctx, fakeSettings({ command: fakeBasemind(), args: ['serve'], binaryPolicy: 'exact' }))
+  apply(ctx, fakeSettings())
   await waitFor(() => ctx.tools.get('mcp__basemind__cli') !== undefined, { label: 'the CLI tool' })
 
   const result = await call(ctx, 'mcp__basemind__cli', { args: ['status'] })
@@ -827,25 +826,23 @@ test('the CLI tool runs the same verified binary as the relay', async (t) => {
   assert.match(result.text, /fake-basemind status --root \./)
 })
 
-test('binaryPolicy any keeps the MCP bridge but exposes no CLI, skills or verified bootstrap', async (t) => {
+test('a new unapproved BaseMind major registers nothing but keeps /basemind-status usable', async (t) => {
   const ctx = createFakeContext()
   t.after(() => unload(ctx))
-  apply(ctx, fakeSettings())
-  await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'the MCP tools' })
+  // The launcher reports 0.34.0, so requiring major 1 refuses it.
+  apply(ctx, fakeSettings({ approvedMajor: 1 }))
+  await waitFor(() => ctx.warnings.some((message) => /startup failed/.test(message)), { label: 'the major gate' })
 
-  assert.equal(ctx.tools.get('mcp__basemind__cli'), undefined)
+  assert.equal(ctx.tools.schemas().length, 0)
   assert.equal(ctx.skillProviders.size, 0)
-  const bootstrap = ctx.sections.find((entry) => entry.name === 'mcp:basemind:bootstrap')
-  assert.ok(bootstrap)
-  const text = bootstrap.text()
-  assert.match(text, /unverified/)
-  assert.doesNotMatch(text, /mcp__basemind__cli/)
+  const command = ctx.commands.get('basemind-status')
+  const result = await command.handler()
+  assert.match(result.text, /NO \(approved major 1, found 0\)/)
 })
 
 /**
  * Record every relay this context spawns, in order, so a test can kill a specific one.
- * The version probe is spawned with `command --version`; only the relay carries the
- * scripted MCP server path in its argv.
+ * Discovery probes the launcher with `--version`; only a relay carries `serve`.
  * @param {object} ctx
  * @returns {Array<{ terminate: () => void, done: Promise<unknown> }>}
  */
@@ -854,7 +851,8 @@ function trackRelays(ctx) {
   const spawn = ctx.subprocess.spawn
   ctx.subprocess.spawn = (spec) => {
     const handle = spawn(spec)
-    if (Array.isArray(spec.argv) && spec.argv.some((part) => String(part).endsWith('fake-mcp-server.mjs'))) {
+    const argv = Array.isArray(spec.argv) ? spec.argv.map((part) => String(part)) : []
+    if (argv.some((part) => part.includes('fake-basemind') && part.includes('serve'))) {
       relays.push(handle)
     }
     return handle
@@ -1015,4 +1013,47 @@ test('shutdown disposes the Dashboard routes before it terminates the relays', a
     'every Dashboard route is disposed before the relay it fronts is terminated: ' + JSON.stringify(events),
   )
   assert.equal(server.routes.length, 0, 'no route is left registered after shutdown')
+})
+test('the retired installer fields are migrated through the official config editor once', async (t) => {
+  const ctx = createFakeContext()
+  t.after(() => unload(ctx))
+  const edits = []
+  const row = { options: { id: 'dsh-basemind', name: 'dsh-basemind-plugin' } }
+  ctx.provide('configEditor', {
+    entries: () => [row],
+    async edit(entry, change) {
+      assert.equal(entry, row)
+      edits.push(change(structuredClone({ binaryDownload: true, binaryPolicy: 'any', dashboard: true })))
+    },
+  })
+
+  apply(ctx, fakeSettings({ binaryDownload: true, binaryPolicy: 'any' }))
+  await waitFor(() => edits.length === 1, { label: 'the config migration' })
+  assert.deepEqual(edits[0], { dashboard: true }, 'only the retired keys are removed')
+  await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'the relay tools' })
+})
+
+test('retired fields are reported as unavailable when no config editor exists', async (t) => {
+  const ctx = createFakeContext()
+  t.after(() => unload(ctx))
+  apply(ctx, fakeSettings({ binaryDownload: true, binaryPolicy: 'any' }))
+  await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'the relay tools' })
+
+  const command = ctx.commands.get('basemind-status')
+  assert.ok(command)
+  const result = await command.handler()
+  assert.match(result.text, /config migration\s+: unavailable/)
+  assert.match(result.text, /configEditor service is not available/)
+  assert.match(result.text, /could not be removed/)
+})
+
+test('a clean config reports no migration problem when no editor exists', async (t) => {
+  const ctx = createFakeContext()
+  t.after(() => unload(ctx))
+  apply(ctx, fakeSettings())
+  await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'the relay tools' })
+
+  const result = await ctx.commands.get('basemind-status').handler()
+  assert.doesNotMatch(result.text, /config migration/)
+  assert.doesNotMatch(result.text, /could not be removed/)
 })

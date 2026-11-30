@@ -4,13 +4,11 @@ import { PassThrough } from 'node:stream';
 
 import {
   parseBasemindVersion,
-  isCompatible,
   probeExecutable,
   probeCacheKey,
   createProbeCache,
   PROBE_REASONS,
 } from '../lib/binary/probe.js';
-import { UPSTREAM } from '../lib/upstream.js';
 
 // --------------------------------------------------------------- fake spawn ---
 
@@ -140,56 +138,6 @@ test('rejects garbage, empty output, a bare name and non-semver versions', () =>
   ]) {
     assert.equal(parseBasemindVersion(text), undefined, JSON.stringify(String(text)));
   }
-});
-
-// ------------------------------------------------------------- compatibility ---
-
-test('exact policy accepts only the identical major.minor.patch', () => {
-  assert.deepEqual(isCompatible(parseBasemindVersion('basemind ' + UPSTREAM.version)), {
-    compatible: true,
-    reason: 'match',
-  });
-  assert.deepEqual(isCompatible('0.34.1'), { compatible: false, reason: 'patch-mismatch' });
-  assert.deepEqual(isCompatible('0.33.0'), { compatible: false, reason: 'minor-mismatch' });
-  assert.deepEqual(isCompatible('0.35.0'), { compatible: false, reason: 'minor-mismatch' });
-  assert.deepEqual(isCompatible('1.34.0'), { compatible: false, reason: 'minor-mismatch' });
-});
-
-test('exact policy ignores build metadata but rejects prereleases', () => {
-  assert.equal(isCompatible('0.34.0+8e7b149').compatible, true);
-  assert.deepEqual(isCompatible('0.34.0-rc.1'), { compatible: false, reason: 'prerelease' });
-  assert.deepEqual(isCompatible('0.34.1-alpha'), { compatible: false, reason: 'prerelease' });
-});
-
-test('minor policy accepts another patch but still rejects other minors and prereleases', () => {
-  const options = { policy: 'minor' };
-  assert.equal(isCompatible('0.34.0', options).compatible, true);
-  assert.equal(isCompatible('0.34.7', options).compatible, true);
-  assert.equal(isCompatible('0.34.7', options).reason, 'match');
-  assert.equal(isCompatible('0.33.9', options).compatible, false);
-  assert.equal(isCompatible('0.33.9', options).reason, 'minor-mismatch');
-  assert.equal(isCompatible('0.34.1-beta', options).reason, 'prerelease');
-});
-
-test('any policy accepts a parsed version of any line, including a prerelease', () => {
-  for (const version of ['0.34.0', '0.33.0', '0.35.0', '0.34.0-rc.1', '1.0.0']) {
-    assert.deepEqual(isCompatible(version, { policy: 'any' }), { compatible: true, reason: 'match' });
-  }
-});
-
-test('unparsable input and unknown policies report distinct reasons', () => {
-  assert.deepEqual(isCompatible(undefined), { compatible: false, reason: 'unparsable' });
-  assert.deepEqual(isCompatible('garbage'), { compatible: false, reason: 'unparsable' });
-  assert.deepEqual(isCompatible(null, { policy: 'any' }), { compatible: false, reason: 'unparsable' });
-  assert.deepEqual(isCompatible('0.34.0', { policy: 'loose' }), { compatible: false, reason: 'unknown' });
-  assert.deepEqual(isCompatible('0.34.0', { expected: 'not-a-version' }), { compatible: false, reason: 'unknown' });
-});
-
-test('isCompatible accepts a probe result and an explicit expected version', () => {
-  const probe = { ok: true, raw: 'basemind 0.34.0', parsed: parseBasemindVersion('basemind 0.34.0'), version: '0.34.0' };
-  assert.equal(isCompatible(probe).compatible, true);
-  assert.equal(isCompatible('0.34.0', { expected: '0.34.0' }).compatible, true);
-  assert.equal(isCompatible('0.34.0', { expected: '0.34.2' }).reason, 'patch-mismatch');
 });
 
 // ------------------------------------------------------------------- probing ---

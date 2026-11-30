@@ -13,19 +13,18 @@ if (!manifest.dsh?.bundle?.patch) {
   problems.push(`missing bundle patch file ${manifest.dsh.bundle.patch}`)
 }
 
-// The managed download is a startup side effect: keep it visible in the bundle
-// patch (and therefore in `dsh` profile review) instead of burying it in a default.
+// v0.2.3 stopped installing BaseMind. A bundle patch that still switched a
+// downloader on would be a startup side effect users never approved, so the row
+// must not declare one.
 const patchPath = manifest.dsh?.bundle?.patch
 if (typeof patchPath === 'string' && fs.existsSync(new URL(`../${patchPath}`, import.meta.url))) {
   const patchText = fs.readFileSync(new URL(`../${patchPath}`, import.meta.url), 'utf8')
-  // A commented-out line must not satisfy the audit: strip comments and look for
-  // the real YAML entry.
   const rows = patchText
     .split(/\r?\n/)
     .map((line) => line.replace(/(^|\s)#.*$/, '').trim())
     .filter((line) => line !== '')
-  if (!rows.includes('binaryDownload: true')) {
-    problems.push(`${patchPath} must declare binaryDownload: true explicitly (managed download is auditable in the bundle patch)`)
+  if (rows.includes('binaryDownload: true')) {
+    problems.push(`${patchPath} must not declare binaryDownload: true (this plugin never downloads BaseMind)`)
   }
 }
 

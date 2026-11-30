@@ -2,490 +2,245 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { statusReport, renderStatus } from '../lib/status.js'
-import { UPSTREAM } from '../lib/upstream.js'
 
-const PLATFORM = { key: 'windows-x64', triple: 'x86_64-pc-windows-msvc' }
-const CONFIG = { binaryDownload: true, binaryPolicy: 'exact' }
-
-/** A manager whose snapshot is fixed. */
-function manager(status) {
-  return { status: () => status }
+/** A discovery double; `snapshot` is what status() would report. */
+function fakeDiscovery(snapshot, { hang = false, calls } = {}) {
+  return {
+    async ensureStatus() {
+      calls?.push('ensureStatus')
+      if (hang) return new Promise(() => {})
+      return snapshot
+    },
+    async status() {
+      calls?.push('status')
+      return snapshot
+    },
+  }
 }
 
-test('without a binary the report says present: no and gives install guidance', async () => {
-  const report = await statusReport({ config: CONFIG, platform: PLATFORM })
-  assert.equal(report.present, false)
-  assert.equal(report.expected, UPSTREAM.version)
-  assert.equal(report.compatible, false)
-  assert.equal(report.policy, 'exact')
-  assert.equal(report.platform, 'windows-x64 (x86_64-pc-windows-msvc)')
-  assert.ok(report.reasons.length > 0)
+function selectedSnapshot(extra = {}) {
+  return {
+    selected: true,
+    ok: true,
+    source: 'path',
+    path: '/opt/basemind/basemind',
+    version: '0.34.0',
+    major: 0,
+    approvedMajor: 0,
+    reason: 'match',
+    ...extra,
+  }
+}
 
-  const text = renderStatus(report)
-  assert.equal(text, report.lines.join('\n'))
-  assert.match(text, /present\s+: no/)
-  assert.match(text, /expected upstream: 0\.34\.0 \(exact\)/)
-  assert.match(text, /compatible\s+: NO/)
-  assert.ok(text.includes('Install BaseMind 0.34.0'))
-  assert.ok(text.includes('https://github.com/Goldziher/basemind/releases'))
-  assert.ok(text.includes('Tools are not registered until a compatible binary is available.'))
-})
-
-test('a compatible selection renders found/compatible/source/path', async () => {
+test('a selected, approved binary with ready tools says no action is needed', async () => {
   const report = await statusReport({
-    manager: manager({
-      pluginVersion: '0.2.0',
-      selection: {
-        source: 'path',
-        path: 'C:/Tools/basemind/basemind.exe',
-        version: '0.34.0',
-        compatible: true,
-      },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: { approvedMajor: 0, cliTool: true, dashboard: true, skills: true },
+    tools: { ready: true, count: 15 },
+    cliTool: { registered: true },
+    dashboard: { registered: true },
   })
-  assert.equal(report.present, true)
-  assert.equal(report.found, '0.34.0')
-  assert.equal(report.compatible, true)
+  assert.equal(report.selected, true)
+  assert.equal(report.allowed, true)
   assert.equal(report.source, 'path')
-
-  const text = renderStatus(report)
-  assert.match(text, /present\s+: yes/)
-  assert.match(text, /found\s+: 0\.34\.0/)
-  assert.match(text, /compatible\s+: yes/)
-  assert.match(text, /source\s+: path/)
-  assert.ok(text.includes('C:/Tools/basemind/basemind.exe'))
-  assert.ok(text.includes('No action needed'))
-  assert.equal(text.includes('Tools are not registered'), false)
+  assert.equal(report.version, '0.34.0')
+  assert.equal(report.tools.state, 'ready')
+  assert.equal(report.cli.state, 'available')
+  assert.equal(report.dashboard.state, 'registered')
+  const text = report.lines.join('\n')
+  assert.match(text, /No action needed/)
+  assert.match(text, /0\.34\.0/)
+  assert.match(text, /MCP tools\s+: ready - 15 tools registered/)
 })
 
-test('a 0.33.0 binary explains the minor mismatch and two actionable options', async () => {
+test('a missing binary gives the official install page and never claims it can download', async () => {
   const report = await statusReport({
-    manager: manager({
-      selection: {
-        source: 'path',
-        path: '/usr/local/bin/basemind',
-        version: '0.33.0',
-        compatible: false,
-        reason: 'minor mismatch (0.33 vs 0.34)',
-      },
+    discovery: fakeDiscovery({ selected: false, approvedMajor: 0, reason: 'the BaseMind executable "basemind" could not be resolved: ENOENT', hint: 'install' }),
+    config: {},
+    tools: { ready: false, reason: 'the binary is unavailable' },
+  })
+  assert.equal(report.selected, false)
+  const text = report.lines.join('\n')
+  assert.match(text, /https:\/\/basemind\.ai\/start\/introduction\//)
+  assert.match(text, /never downloads or installs BaseMind/)
+  assert.doesNotMatch(text, /binaryDownload/)
+})
+
+test('a binary in the retired managed cache explains the migration', async () => {
+  const report = await statusReport({
+    discovery: fakeDiscovery({
+      selected: false,
+      reason: 'the selected executable lives in the retired managed cache (C:\\x\\)',
+      hint: 'migrate',
     }),
-    config: CONFIG,
-    platform: PLATFORM,
+    config: {},
+    tools: { ready: false },
   })
-  assert.equal(report.compatible, false)
-  const text = renderStatus(report)
-  assert.match(text, /compatible\s+: NO - minor mismatch/)
-  assert.ok(text.includes('binaryPolicy: "minor"'))
-  assert.ok(text.includes('binaryFallback: false'))
-  assert.ok(text.includes('Install BaseMind 0.34.0'))
+  const text = report.lines.join('\n')
+  assert.match(text, /retired managed cache/)
+  assert.match(text, /left untouched/)
 })
 
-test('an unparsable version renders found: unknown and a sanitized sample', async () => {
+test('an unapproved major is reported as blocked and names the exact config value', async () => {
   const report = await statusReport({
-    manager: manager({
-      selection: {
-        source: 'path',
-        path: '/usr/local/bin/basemind',
-        compatible: false,
-        reason: 'unparsable',
-        sample: '\u0001garbage \u0000 output --version',
-      },
+    discovery: fakeDiscovery({
+      selected: true,
+      ok: false,
+      source: 'path',
+      path: '/opt/basemind/basemind',
+      version: '1.0.0',
+      major: 1,
+      approvedMajor: 0,
+      reason: 'BaseMind major 1 is not approved on this machine (approved major: 0)',
+      hint: 'approve-major',
     }),
-    config: CONFIG,
-    platform: PLATFORM,
+    config: { approvedMajor: 0 },
+    tools: { ready: false },
   })
-  assert.equal(report.found, undefined)
-  const text = renderStatus(report)
-  assert.match(text, /found\s+: unknown/)
-  assert.match(text, /compatible\s+: NO/)
-  assert.match(text, /unparsable/)
-  assert.ok(text.includes('garbage'))
-  assert.equal(/[\u0000-\u0008]/.test(text), false)
-  assert.equal(text.includes('\u0000'), false)
+  assert.equal(report.selected, true)
+  assert.equal(report.allowed, false)
+  const text = report.lines.join('\n')
+  assert.match(text, /NO \(approved major 0, found 1\)/)
+  assert.match(text, /approvedMajor: 1/)
+  assert.match(text, /never approves a major on its own/)
 })
 
-test('an unsupported platform is rendered without probing the manager', async () => {
-  let probed = false
-  const report = await statusReport({
-    manager: {
-      ensureStatus: async () => {
-        probed = true
-        return {}
-      },
-    },
-    config: CONFIG,
-    platform: {
-      platform: 'darwin',
-      arch: 'x64',
-      unsupported: true,
-      reason: 'BaseMind publishes no binary for darwin-x64',
-    },
+test('the CLI and Dashboard lines follow the switches, not a guess', async () => {
+  const disabled = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: { cliTool: false, dashboard: false },
+    tools: { ready: true, count: 3 },
   })
-  assert.equal(probed, false)
-  assert.equal(report.platformUnsupported, true)
-  assert.equal(report.platform, 'unsupported (darwin-x64)')
-  const text = renderStatus(report)
-  assert.ok(text.includes('unsupported (darwin-x64)'))
-  assert.ok(text.includes('publishes no prebuilt binary'))
-  assert.ok(text.includes('Build one from source'))
+  assert.equal(disabled.cli.state, 'disabled')
+  assert.equal(disabled.dashboard.state, 'disabled')
+  assert.match(disabled.lines.join('\n'), /cliTool=false/)
+  assert.match(disabled.lines.join('\n'), /dashboard=false/)
+
+  const notRegistered = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: {},
+    tools: { ready: false },
+  })
+  assert.equal(notRegistered.cli.state, 'unavailable')
+  assert.equal(notRegistered.dashboard.state, 'unavailable')
 })
 
-test('a failed probe renders compatible: NO with a probe-failed reason', async () => {
-  const report = await statusReport({
-    manager: {
-      ensureStatus: async () => {
-        throw new Error('--version timed out after 5000 ms')
-      },
-    },
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-  assert.equal(report.present, false)
-  const text = renderStatus(report)
-  assert.match(text, /compatible\s+: NO/)
-  assert.ok(text.includes('probe failed'))
-  assert.ok(text.includes('--version'))
-})
-
-test('a hung ensureStatus is bounded to five seconds', async () => {
+test('a hung first read is bounded and still renders a report', async () => {
   const started = Date.now()
   const report = await statusReport({
-    manager: { ensureStatus: () => new Promise(() => {}) },
-    config: CONFIG,
-    platform: PLATFORM,
+    discovery: fakeDiscovery(undefined, { hang: true }),
+    config: {},
+    tools: { ready: false },
   })
-  const elapsed = Date.now() - started
-  assert.ok(elapsed >= 4900, 'returned too early: ' + elapsed)
-  assert.ok(elapsed < 7000, 'exceeded the 5 s bound: ' + elapsed)
-  assert.match(renderStatus(report), /probe failed/)
+  assert.ok(Date.now() - started < 8000, 'the status read is bounded')
+  assert.equal(report.selected, false)
+  assert.match(report.lines.join('\n'), /No usable BaseMind executable/)
 })
 
-test('an existing ensureStatus snapshot is awaited once and used', async () => {
-  let calls = 0
+test('a discovery that throws is reported, never propagated', async () => {
   const report = await statusReport({
-    manager: {
-      status: () => ({}),
-      ensureStatus: async () => {
-        calls += 1
-        return {
-          selection: { source: 'managed', path: 'C:/cache/basemind.exe', version: '0.34.0', compatible: true },
-          cache: { root: 'C:/cache/managed-binaries', present: true, valid: true },
-        }
+    discovery: {
+      ensureStatus() {
+        throw new Error('boom')
       },
     },
-    config: CONFIG,
-    platform: PLATFORM,
+    config: {},
+    tools: { ready: false },
   })
-  assert.equal(calls, 1)
-  assert.equal(report.source, 'managed')
-  assert.equal(report.cache.present, true)
-  const text = renderStatus(report)
-  assert.ok(text.includes('present (C:/cache/managed-binaries)'))
-  assert.match(text, /download\s+: enabled \(binaryDownload=true\)/)
-})
-
-test('a failed download is rendered with state and error but no relative time', async () => {
-  const report = await statusReport({
-    manager: manager({
-      selection: { source: 'path', path: '/usr/bin/basemind', version: '0.34.0', compatible: true },
-      download: { state: 'failed', attempts: 2, lastError: 'HTTP 403' },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-  const text = renderStatus(report)
-  assert.ok(text.includes('last attempt failed (HTTP 403)'))
-  assert.equal(/\bag(o|ne)\b/.test(text), false)
-})
-
-test('disabled download is visible and the guidance offers to enable it', async () => {
-  const report = await statusReport({
-    config: { binaryDownload: false, binaryPolicy: 'exact' },
-    platform: PLATFORM,
-  })
-  const text = renderStatus(report)
-  assert.match(text, /download\s+: disabled \(binaryDownload=false\)/)
-  assert.ok(text.includes('binaryDownload: true'))
-})
-
-test('the manager platform key and triple shape the platform line', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'windows-x64',
-      selection: { source: 'path', path: 'C:/Tools/basemind.exe', version: '0.34.0', compatible: true, reason: 'match' },
-    }),
-    config: CONFIG,
-    platform: process.platform,
-  })
-  assert.equal(report.platform, 'windows-x64 (x86_64-pc-windows-msvc)')
-  assert.deepEqual(report.reasons, [])
-  const text = renderStatus(report)
-  assert.match(text, /platform\s+: windows-x64/)
-  assert.equal(report.reasons.includes('match'), false)
-})
-
-test('a manager-reported unsupported platform skips the probe and explains the build', async () => {
-  let probed = false
-  const report = await statusReport({
-    manager: {
-      status: () => ({
-        platform: undefined,
-        unsupported: 'no prebuilt BaseMind binary for darwin-x64',
-        selection: undefined,
-      }),
-      ensureStatus: async () => {
-        probed = true
-        return {}
-      },
-    },
-    config: CONFIG,
-    platform: 'darwin',
-  })
-  assert.equal(probed, false)
-  assert.equal(report.platformUnsupported, true)
-  assert.ok(report.platform.startsWith('unsupported'))
-  const text = renderStatus(report)
-  assert.ok(text.includes('publishes no prebuilt binary'))
-  assert.ok(text.includes('no prebuilt BaseMind binary for darwin-x64'))
-})
-
-test('a cooldown download shows the backoff and its last error', async () => {
-  const report = await statusReport({
-    manager: manager({
-      selection: { source: 'path', path: '/usr/bin/basemind', version: '0.34.0', compatible: true },
-      download: { state: 'cooldown', attempts: 2, lastError: 'HTTP 429' },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-  const text = renderStatus(report)
-  assert.ok(text.includes('backing off after a failed attempt (HTTP 429)'))
-})
-
-test('the binary manager snapshot shape renders without triggering a probe', async () => {
-  let probed = false
-  const snapshot = {
-    pluginVersion: '0.2.0',
-    expected: '0.34.0',
-    policy: 'exact',
-    platform: 'windows-x64',
-    unsupported: undefined,
-    selection: {
-      source: 'path',
-      path: 'C:/Tools/basemind/basemind.exe',
-      version: '0.34.0',
-      compatible: true,
-      reason: 'match',
-    },
-    cache: { root: 'C:/cache/managed-binaries', target: 'windows-x64', present: false, valid: false },
-    download: { state: 'idle', attempts: 0, lastError: undefined, nextAttemptAt: undefined },
-  }
-  const report = await statusReport({
-    manager: {
-      status: () => snapshot,
-      ensureStatus: async () => {
-        probed = true
-        return snapshot
-      },
-    },
-    config: CONFIG,
-    platform: process.platform,
-  })
-  assert.equal(probed, false)
-  assert.equal(report.compatible, true)
-  assert.equal(report.present, true)
-  assert.equal(report.platform, 'windows-x64 (x86_64-pc-windows-msvc)')
-  const text = renderStatus(report)
-  assert.ok(text.includes('empty (C:/cache/managed-binaries)'))
-  assert.equal(text.includes('invalid'), false)
-})
-
-test('the top-level manager snapshot shape is accepted as a fallback', async () => {
-  const report = await statusReport({
-    manager: manager({
-      pluginVersion: '9.9.9',
-      present: true,
-      path: '/opt/basemind',
-      found: '0.34.0',
-      compatible: true,
-      source: 'path',
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-  assert.equal(report.present, true)
-  assert.equal(report.pluginVersion, '9.9.9')
-  const text = renderStatus(report)
-  assert.ok(text.includes('dsh-basemind-plugin 9.9.9'))
-  assert.ok(text.includes('/opt/basemind'))
-})
-
-test('a complete layout-2 cache renders the layout, file count and binary presence', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'windows-x64',
-      selection: { source: 'managed', path: 'C:/cache/managed-binaries/basemind.exe', version: '0.34.0', compatible: true },
-      cache: {
-        root: 'C:/cache/managed-binaries',
-        target: 'windows-x64',
-        present: true,
-        valid: true,
-        layout: 2,
-        fileCount: 14,
-      },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-
-  const text = renderStatus(report)
-  assert.ok(text.includes('2 (14 files)'), text)
-  assert.match(text, /cache binary\s+: present/)
-  assert.equal(text.includes('incomplete'), false)
-  assert.equal(text.includes('re-download required'), false)
-})
-
-test('an incomplete layout-2 cache names the first missing file', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'windows-x64',
-      selection: { source: 'managed', path: 'C:/cache/managed-binaries/basemind.exe', version: '0.34.0', compatible: true },
-      cache: {
-        root: 'C:/cache/managed-binaries',
-        target: 'windows-x64',
-        present: true,
-        valid: false,
-        layout: 2,
-        fileCount: 14,
-        missingFile: 'lib/libheif.so.1',
-      },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-
-  const text = renderStatus(report)
-  assert.ok(text.includes('incomplete'), text)
-  assert.match(text, /cache missing\s+: lib\/libheif\.so\.1/)
-  assert.match(text, /cache binary\s+: present/)
-  assert.equal(text.includes('invalid'), true)
-  for (const line of report.lines) assert.ok(line.length <= 100, 'line too wide: ' + line)
-})
-
-test('a layout-1 cache says the next start must re-download it', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'windows-x64',
-      selection: { source: 'managed', path: 'C:/cache/managed-binaries/basemind.exe', version: '0.34.0', compatible: true },
-      cache: { root: 'C:/cache/managed-binaries', target: 'windows-x64', present: true, valid: false, layout: 1 },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-
-  const text = renderStatus(report)
-  assert.ok(text.includes('1 - re-download required'), text)
-})
-
-test('a missing main binary is rendered even when the record exists', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'windows-x64',
-      cache: {
-        root: 'C:/cache/managed-binaries',
-        target: 'windows-x64',
-        present: false,
-        valid: false,
-        layout: 2,
-        fileCount: 14,
-        missingFile: 'basemind.exe',
-      },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
-  })
-
-  const text = renderStatus(report)
-  assert.ok(text.includes('empty (C:/cache/managed-binaries)'), text)
-  assert.match(text, /cache binary\s+: missing/)
-  assert.match(text, /cache missing\s+: basemind\.exe/)
-})
-
-test('a parked tree from an interrupted swap is named and promised to be restored', async () => {
-  const report = await statusReport({
-    manager: manager({
-      platform: 'linux-x64',
-      cache: {
-        root: '/home/user/.dsh/cache/managed-binaries',
-        target: 'linux-x64',
-        present: false,
-        valid: false,
-        parkedTree: '.old-linux-x64-abc123',
-      },
-    }),
-    config: CONFIG,
-    platform: 'linux',
-  })
-
-  const text = renderStatus(report)
-  assert.match(text, /cache parked\s+: \.old-linux-x64-abc123 - restored on the next selection/)
+  assert.equal(report.selected, false)
 })
 
 test('rendering is deterministic, ANSI-free and at most 100 columns per line', async () => {
-  const longPath = 'C:/' + 'very-long-directory-name/'.repeat(8) + 'basemind.exe'
   const report = await statusReport({
-    manager: manager({
-      selection: {
-        source: 'path',
-        path: longPath,
-        version: '0.33.0',
-        compatible: false,
-        reason: 'minor mismatch ' + 'x'.repeat(300),
-      },
-      cache: { root: 'C:/' + 'cache-segment/'.repeat(10) },
-      download: { state: 'failed', attempts: 3, lastError: 'HTTP 403 ' + 'y'.repeat(200) },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
+    discovery: fakeDiscovery(selectedSnapshot({ path: '/very/long/' + 'segment/'.repeat(20) + 'basemind' })),
+    config: { approvedMajor: 0 },
+    tools: { ready: true, count: 15 },
+    cliTool: { registered: true },
+    dashboard: { registered: true },
   })
   const first = renderStatus(report)
-  const second = renderStatus(report)
-  assert.equal(first, second)
-  assert.equal(report.lines.join('\n'), first)
-  for (const line of report.lines) {
-    assert.ok(line.length <= 100, 'line too wide: ' + line)
-  }
-  assert.equal(/\u001b\[/.test(first), false)
-  assert.equal(/\d{4}-\d{2}-\d{2}T/.test(first), false)
-  assert.ok(first.includes('basemind.exe'))
+  assert.equal(renderStatus(report), first)
+  assert.equal(/\u001B\[/.test(first), false)
+  for (const line of first.split('\n')) assert.ok(line.length <= 100, line)
 })
 
 test('credential-looking fragments in dynamic values are redacted', async () => {
   const report = await statusReport({
-    manager: manager({
-      selection: {
-        source: 'path',
-        path: '/usr/bin/basemind',
-        compatible: false,
-        reason: 'probe failed with TOKEN=abc123 and SECRET: hunter2',
-      },
-      download: { state: 'failed', lastError: 'failed url?api_key=zzz999' },
-    }),
-    config: CONFIG,
-    platform: PLATFORM,
+    discovery: fakeDiscovery(selectedSnapshot({ path: '/opt/basemind?token=secretvalue' })),
+    config: {},
+    tools: { ready: true, count: 1 },
   })
   const text = renderStatus(report)
-  assert.equal(text.includes('abc123'), false)
-  assert.equal(text.includes('hunter2'), false)
-  assert.equal(text.includes('zzz999'), false)
-  assert.ok(text.includes('<redacted>'))
+  assert.equal(text.includes('secretvalue'), false)
+  assert.match(text, /<redacted>/)
 })
 
-test('renderStatus can render a field snapshot without precomputed lines', () => {
-  const text = renderStatus({ present: false, expected: '0.34.0' })
-  assert.ok(text.includes('BaseMind status'))
-  assert.match(text, /present\s+: no/)
-  assert.match(text, /expected upstream: 0\.34\.0/)
+test('renderStatus falls back to rendering a snapshot without precomputed lines', () => {
+  const text = renderStatus({ pluginVersion: '0.2.3', selected: false, approvedMajor: 0 })
+  assert.match(text, /dsh-basemind-plugin 0\.2\.3/)
+  assert.match(text, /selected\s+: no/)
+})
+
+test('skills are only enabled when they were actually registered', async () => {
+  const registered = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: { skills: true },
+    tools: { ready: true, count: 1 },
+    skills: { registered: true },
+  })
+  assert.equal(registered.skills, 'enabled')
+
+  const notRegistered = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: { skills: true },
+    tools: { ready: true, count: 1 },
+    skills: { registered: false },
+  })
+  assert.match(notRegistered.skills, /unavailable/)
+  assert.match(notRegistered.lines.join('\n'), /skills\s+: unavailable \(not registered\)/)
+
+  const disabled = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: { skills: false },
+    tools: { ready: true, count: 1 },
+    skills: { registered: true },
+  })
+  assert.equal(disabled.skills, 'disabled')
+})
+
+test('a failed config migration is reported with its reason', async () => {
+  const report = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: {},
+    tools: { ready: true, count: 1 },
+    migration: { ok: false, status: 'unavailable', reason: 'the DSH configEditor service is not available' },
+  })
+  assert.equal(report.migrationProblem, true)
+  const text = report.lines.join('\n')
+  assert.match(text, /config migration\s+: unavailable/)
+  assert.match(text, /configEditor service is not available/)
+  assert.match(text, /could not be removed/)
+})
+
+test('a successful migration is summarised and never looks like a problem', async () => {
+  const report = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot()),
+    config: {},
+    tools: { ready: true, count: 1 },
+    migration: { ok: true, status: 'migrated', removed: ['binaryDownload', 'binaryPolicy'] },
+  })
+  assert.equal(report.migrationProblem, false)
+  const text = report.lines.join('\n')
+  assert.match(text, /config migration\s+: removed 2 retired field\(s\)/)
+  assert.doesNotMatch(text, /could not be removed/)
+})
+
+test('an approved major is read defensively: an invalid value falls back to the baseline', async () => {
+  const report = await statusReport({
+    discovery: fakeDiscovery(selectedSnapshot({ major: 1, approvedMajor: 1 })),
+    config: { approvedMajor: 'one' },
+    tools: { ready: false },
+  })
+  assert.equal(report.approvedMajor, 0)
+  assert.equal(report.allowed, false)
 })

@@ -1,11 +1,14 @@
+# This bundle inserts only its own row. It never adds, changes or removes a user's
+# MCP rows, agent presets, global settings or other profile entries.
 - insert:
     - id: dsh-basemind
       name: 'dsh-basemind-plugin'
       config:
         serverName: basemind
-        # Explicit and auditable: the plugin may write its own managed cache and
-        # download the pinned BaseMind release when no local binary is compatible.
-        binaryDownload: true
+        # The plugin does not install, download or update BaseMind. It uses a local
+        # executable: an explicit `command`, then BASEMIND_BIN, then PATH.
+        # A new BaseMind SemVer major stays disabled until a human sets
+        # approvedMajor: <major> here (0.x needs no confirmation).
         # Optional Host-only Dashboard routes for the DSH Web GUI. Registration is
         # passive (no query, timer or relay until a browser asks), and the routes
         # exist only while a web server is composed.

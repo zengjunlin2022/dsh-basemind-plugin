@@ -2,7 +2,7 @@
  * Integration test against a real BaseMind installation.
  *
  * This is the only test here that talks to the real `basemind` binary: it drives the
- * plugin's own stack (`resolveLaunch` -> `createStdioClient` -> `createMcpSession`)
+ * plugin's own stack (`createBinaryDiscovery` -> `buildRelayLaunch` -> `createStdioClient` -> `createMcpSession`)
  * over a `ctx.subprocess` adapter built on `node:child_process`, because DSH's
  * subprocess service does not exist in a plain `node --test` run.
  *
@@ -49,7 +49,8 @@ import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { resolveConfig } from '../lib/config.js';
-import { resolveLaunch } from '../lib/executable.js';
+import { createBinaryDiscovery } from '../lib/binary/discovery.js';
+import { buildRelayLaunch } from '../lib/executable.js';
 import { createMcpSession } from '../lib/mcp-session.js';
 import { projectContent } from '../lib/result.js';
 import { normalizeInputSchema, validateJsonSchemaNode } from '../lib/schema.js';
@@ -403,7 +404,11 @@ function createSubprocessAdapter() {
  * @param {{ register?: (session: any) => void }} [options]
  */
 async function startSession(subprocess, root, { register } = {}) {
-  const launch = await resolveLaunch({ ctx: { subprocess }, config: resolveConfig({}), root });
+  const discovery = createBinaryDiscovery({ ctx: { subprocess }, config: resolveConfig({}) });
+  const selection = await discovery.select(root);
+  await discovery.dispose();
+  if (selection.ok !== true) throw new Error('BaseMind binary unavailable: ' + selection.reason);
+  const launch = await buildRelayLaunch({ ctx: { subprocess }, exe: selection.path, config: resolveConfig({}), root });
 
   /** @type {ReturnType<typeof adaptChild>|null} */
   let handle = null;

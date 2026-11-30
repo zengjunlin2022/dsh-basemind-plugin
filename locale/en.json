@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "BaseMind (workspace-aware)",
-    "description": "Expose BaseMind's per-workspace code intelligence to every session without configuring an MCP server: official skills, a managed binary and a read-only CLI bridge."
+    "description": "Expose a locally installed BaseMind's per-workspace code intelligence to every session without configuring an MCP server: dynamic MCP tools, a read-only CLI bridge and an optional Diagnostics dashboard. It never installs or updates BaseMind."
   }
 }

@@ -88,7 +88,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 保留環境 allowlist 與敏感變數清理，不整份轉送 Host 環境或將 token、密碼寫入 log。顯式 `config.env` 的現有語意亦須保持。
 - Windows `.cmd`／`.bat` launcher 使用既有 wrapper 及字元檢查；不拼接未驗證的 shell 字串。路徑解析及 canonicalization 應涵蓋 Windows 與非 Windows 行為。
 - `basemind serve` 不保證在 stdin 關閉後退出；卸載須終止自身擁有的 relay 並清理 pool，不以關 stdin 代替 terminate，也不任意結束機器上其他共用 daemon。
-- 保留 `autoProvision: false` 預設值。啟動副作用分兩類：**寫入使用者資料或專案狀態**（BaseMind data home、索引、scan/rescan、comms stop、memory/cache 清理）一律禁止；**只寫入插件自管快取**（`$DSH_HOME/cache/dsh-basemind-plugin/`）的動作才允許，且必須在 [cordis.patch.yml](./cordis.patch.yml) 顯式宣告、可用設定完全停用、失敗不阻塞 Host、不執行任何安裝程式。`binaryDownload` 預設 `true` 的 managed binary 下載屬後者，並由 `scripts/check-manifest.mjs` 斷言 patch 內顯式存在。
+- 啟動副作用只允許**寫入插件自管快取**（`$DSH_HOME/cache/dsh-basemind-plugin/`），且必須由 [cordis.patch.yml](./cordis.patch.yml) 或對應設定顯式宣告、可完全停用、失敗不阻塞 Host。**寫入使用者資料或專案狀態**（BaseMind data home、索引、scan/rescan、comms stop、memory/cache 清理）一律禁止。插件不安裝、不下載、不更新 BaseMind，也不執行任何安裝程式；`scripts/check-manifest.mjs` 反向斷言 patch 不得宣告 `binaryDownload: true`。
 
 ## 6. 驗證方式
 
@@ -124,23 +124,25 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 不自行 publish、推 tag 或觸發發布。[.github/workflows/release.yml](./.github/workflows/release.yml) 在版本 tag 推送後可發布 npm 及 GitHub Release；一般實施授權不包含發布授權。
 - 完成時簡報修改檔案、關鍵變化、實際驗證命令與結果、未驗證範圍及剩餘風險。不把局部自檢稱為獨立 Review，也不自動啟動 Review → Fix 循環。
 
-## 8. 上游版本同步與 Binary Manager
+## 8. 上游版本與本機執行檔
 
-### 8.1 單一版本來源
+### 8.1 版本出處
 
-- BaseMind 版本、tag、commit、asset 對照、checksums 檔名與 skills 清單只存在 [lib/upstream.js](./lib/upstream.js)。其他任何地方（fixtures、測試、workflow pin、README 的已驗證版本、skills provenance）都必須從它取值或與它對齊；禁止從 `package.json` 推導 BaseMind 版本，也禁止使用 `latest` 作為自動下載目標。
-- 升版流程與成本見 [docs/upstream-sync.md](./docs/upstream-sync.md)；改版時同步更新 fixtures 與 `skills/UPSTREAM.json`。
+- [lib/upstream.js](./lib/upstream.js) 只記錄本倉庫測試與文件最後驗證的 BaseMind 版本（version／tag／commit／repository）。它**不是執行期限制**：插件接受本機任何已安裝版本，只以 SemVer major 閘門（[lib/binary/gate.js](./lib/binary/gate.js)）決定是否可執行。
+- 升版流程見 [docs/upstream-sync.md](./docs/upstream-sync.md)；改版時同步更新 fixtures 與 README／CHANGELOG 的已驗證版本，不要改 `package.json.version`（那是插件版本）。
 
-### 8.2 Skills 適配不可手改
+### 8.2 本機探索契約
 
-- `skills/**` 是 vendored 官方內容。DSH 適配只存在 [skills/.dsh-adapt.json](./skills/.dsh-adapt.json)，由 `node scripts/sync-basemind-skills.mjs --tag vX.Y.Z` 套用；每條規則必須精確命中宣告次數，否則同步失敗。
-- 禁止直接編輯 `skills/**`（會被下一次同步或 `--check` 覆蓋而失去可追溯性）。修改適配規則後重跑同步，並確認 `npm run check:skills` 通過。
+- [lib/binary/discovery.js](./lib/binary/discovery.js) 的優先序固定為：顯式 `command` → `BASEMIND_BIN` → `PATH`。顯式值失敗即失敗，不 fallback、不下載、不掃描退役 managed cache。
+- `BASEMIND_BIN` 只讀 process 環境，不讀 row 的 `config.env`（後者是 relay 子程序環境）。
+- 只有成功與「穩定失敗」（missing／unexecutable／unparsable／退役 cache／未批准 major）可以快取；timeout、spawn-failed 等暫時失敗必須可被下一次呼叫重試。
+- 退役 managed cache（`$DSH_HOME/cache/dsh-basemind-plugin/managed-binaries/`）一律不遍歷、不執行、不刪除；比對 canonical 與 lexical 兩種路徑，防止 symlink／junction 繞過。
 
-### 8.3 Binary Manager 測試紀律
+### 8.3 測試紀律
 
-- 單元測試不得連網、不得呼叫真實 `basemind`、不得寫出 `os.tmpdir()`；下載用本地 mock server／注入 `fetch`，解壓用 fixture 壓縮包，子程序用注入的 spawn adapter。
-- 必須有反向斷言：`binaryDownload:false` 時任何路徑都是 0 次網路、0 次快取寫入；sha256 不符後不得再執行 `--version`。
-- 併發案例（多 session／多 process 只下載一次、stale lock 接手、取消只取消自己的等待）不得以 sleep 湊時序；用可注入的 clock／sleep。
+- 單元測試不得連網、不得呼叫真實 `basemind`；子程序、探測與 canonicalization 以注入 seam 模擬，臨時目錄只用 `os.tmpdir()`。
+- 反向斷言必須存在：探索路徑零網路；舊 cache 存在時不被使用也不被寫入；顯式無效值不 fallback。
+- 真實整合測試以 `BASEMIND_BIN` 指向**外部**安裝的 binary，並隔離 `BASEMIND_DATA_HOME`／`BASEMIND_COMMS_DIR`。
 
 ## 9. DSH Desktop 獨立開發測試環境
 
@@ -162,7 +164,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 
 - `BASEMIND_DATA_HOME=D:\02_zengjunlin\DSH_TEST\basemind\data`、`BASEMIND_COMMS_DIR=D:\02_zengjunlin\DSH_TEST\basemind\comms`。
 - 兩者寫在測試 profile patch 的 `dsh-basemind` row `config.env`，`start-test.ps1` 也以進程環境設定一次；`lib/executable.js` 的 `scrubEnv` 只清 `DSH_*` 與敏感變數，`BASEMIND_*` 會傳給 relay 與其 daemon。
-- 測試 relay 由插件下載 managed binary 到 `desktop-home\cache\dsh-basemind-plugin\`，不共用正式 cache；`config.command` 可指向其他只讀 binary，但不得讓測試寫入正式 data home。
+- 測試 relay 直接使用機器上已安裝的 BaseMind：以測試 profile 的 `dsh-basemind` row `config.command` 或 `BASEMIND_BIN` 指向外部 binary；插件不再下載、也不使用 managed cache，且不得讓測試寫入正式 data home。
 - 測試 daemon 以帶測試 env 的 `basemind comms stop` 停止（`stop-test.ps1` 已封裝）；禁止 `--all`，禁止停正式 daemon。
 - 索引與記憶測試只用 `fixtures\vue3-demo`、`fixtures\java-demo` 等小型 repo；不要對真實業務項目全量掃描，也不要複製正式索引／記憶。
 

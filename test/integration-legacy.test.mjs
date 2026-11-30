@@ -23,7 +23,8 @@ import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { resolveConfig } from '../lib/config.js';
-import { resolveLaunch } from '../lib/executable.js';
+import { createBinaryDiscovery } from '../lib/binary/discovery.js';
+import { buildRelayLaunch } from '../lib/executable.js';
 import { createMcpSession } from '../lib/mcp-session.js';
 import { createStdioClient } from '../lib/stdio-client.js';
 
@@ -221,7 +222,11 @@ function createSubprocessAdapter() {
  * @param {{ register?: (session: any) => void }} [options]
  */
 async function startSession(subprocess, root, { register } = {}) {
-  const launch = await resolveLaunch({ ctx: { subprocess }, config: resolveConfig({}), root });
+  const discovery = createBinaryDiscovery({ ctx: { subprocess }, config: resolveConfig({}) });
+  const selection = await discovery.select(root);
+  await discovery.dispose();
+  if (selection.ok !== true) throw new Error('BaseMind binary unavailable: ' + selection.reason);
+  const launch = await buildRelayLaunch({ ctx: { subprocess }, exe: selection.path, config: resolveConfig({}), root });
   const client = createStdioClient({
     argv: launch.argv,
     cwd: root,

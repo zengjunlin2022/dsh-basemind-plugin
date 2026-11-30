@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { createBasemindSkillProvider, parseSkillFrontmatter } from '../lib/skills/provider.js'
-import { UPSTREAM } from '../lib/upstream.js'
+import { DSH_SKILL_NAMES } from '../lib/skills/provider.js'
 
 const BODY = '# Guide\n\nUse it.\n'
 
@@ -31,7 +31,7 @@ async function makeTree(options) {
   const skillsRoot = path.join(root, 'skills')
   await mkdir(skillsRoot, { recursive: true })
   await writeFile(path.join(skillsRoot, 'index.md'), '# index\n')
-  const names = opts.names ?? UPSTREAM.skills.names
+  const names = opts.names ?? [...DSH_SKILL_NAMES]
   for (const name of names) {
     const dir = path.join(skillsRoot, name)
     await mkdir(dir, { recursive: true })
@@ -71,7 +71,7 @@ test('the catalog is empty until readiness is ready', async (t) => {
 
   readiness.state.ready = true
   const entries = await provider.list()
-  assert.equal(entries.length, UPSTREAM.skills.count)
+  assert.equal(entries.length, DSH_SKILL_NAMES.length)
 })
 
 test('entries carry the full skill-catalog shape and skip unknown dirs', async (t) => {
@@ -80,7 +80,7 @@ test('entries carry the full skill-catalog shape and skip unknown dirs', async (
   const provider = createBasemindSkillProvider({ readiness, root })
   const entries = await provider.list()
 
-  assert.deepEqual(entries.map((entry) => entry.name), [...UPSTREAM.skills.names])
+  assert.deepEqual(entries.map((entry) => entry.name), [...DSH_SKILL_NAMES])
   for (const entry of entries) {
     assert.equal(entry.provider, 'basemind')
     assert.equal(entry.source, 'bundled')
@@ -126,7 +126,7 @@ test('get() returns the complete definition the DSH registry validates', async (
   assert.equal(byString.path, path.join(root, 'skills', 'basemind', 'SKILL.md'))
 
   // An object candidate keeps its extra fields without losing the registry identity.
-  const byCandidate = await provider.get({ name: 'basemind-code-search', origin: 'registry' })
+  const byCandidate = await provider.get({ name: 'basemind', origin: 'registry' })
   assertCompleteDefinition(byCandidate)
   assert.equal(byCandidate.content, BODY)
   assert.equal(byCandidate.origin, 'registry')
@@ -143,8 +143,8 @@ test('get() returns the body without frontmatter, and undefined for unknown name
   assert.equal(byString.content, BODY)
   assert.equal(byString.path, path.join(root, 'skills', 'basemind', 'SKILL.md'))
 
-  const byCandidate = await provider.get({ name: 'basemind-code-search' })
-  assert.equal(byCandidate.name, 'basemind-code-search')
+  const byCandidate = await provider.get({ name: 'basemind' })
+  assert.equal(byCandidate.name, 'basemind')
   assert.equal(byCandidate.content, BODY)
 
   assert.equal(await provider.get('unknown-skill'), undefined)
@@ -153,13 +153,11 @@ test('get() returns the body without frontmatter, and undefined for unknown name
   assert.equal(await provider.get(undefined), undefined)
 })
 
-test('missing SKILL.md files are skipped instead of failing the catalog', async (t) => {
-  const names = UPSTREAM.skills.names.slice(0, 9)
-  const root = await withTree(t, { names })
+test('a missing SKILL.md leaves the catalog empty instead of failing it', async (t) => {
+  const root = await withTree(t, { names: [] })
   const provider = createBasemindSkillProvider({ readiness: fakeReadiness(true), root })
-  const entries = await provider.list()
-  assert.equal(entries.length, 9)
-  assert.equal(await provider.get(UPSTREAM.skills.names[9]), undefined)
+  assert.deepEqual(await provider.list(), [])
+  assert.equal(await provider.get('basemind'), undefined)
 })
 
 test('a root without a skills directory yields an empty catalog, not an error', async (t) => {
@@ -174,11 +172,11 @@ test('the in-memory cache serves repeat list() calls after the file disappears',
   const root = await withTree(t)
   const provider = createBasemindSkillProvider({ readiness: fakeReadiness(true), root })
   const first = await provider.list()
-  assert.equal(first.length, 10)
+  assert.equal(first.length, 1)
 
   await rm(path.join(root, 'skills', 'basemind', 'SKILL.md'))
   const second = await provider.list()
-  assert.equal(second.length, 10)
+  assert.equal(second.length, 1)
   assert.equal((await provider.get('basemind')).content, BODY)
 })
 
@@ -220,7 +218,7 @@ test('a control object filled in after creation is honored', async (t) => {
 test('a readiness object exposing a boolean ready flag is accepted', async (t) => {
   const root = await withTree(t)
   const provider = createBasemindSkillProvider({ readiness: { ready: true }, root })
-  assert.equal((await provider.list()).length, 10)
+  assert.equal((await provider.list()).length, 1)
   const closed = createBasemindSkillProvider({ readiness: { ready: false }, root })
   assert.deepEqual(await closed.list(), [])
 })

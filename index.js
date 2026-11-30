@@ -22,14 +22,14 @@ import { fileURLToPath } from 'node:url'
 
 import pkg from './package.json' with { type: 'json' }
 
-import { createBinaryManager, resolveDshHome } from './lib/binary/manager.js'
+import { createBinaryDiscovery, resolveDshHome } from './lib/binary/discovery.js'
 import { createCliTool } from './lib/cli-tool.js'
-import { resolveConfig } from './lib/config.js'
-import { resolveLaunch, scrubEnv } from './lib/executable.js'
+import { resolveConfig, DEPRECATED_FIELDS } from './lib/config.js'
+import { hasDeprecatedFields, migrateRowConfig } from './lib/config-migration.js'
+import { buildRelayLaunch, scrubEnv } from './lib/executable.js'
 import { bootstrapText, registerBootstrapSection } from './lib/prompt/bootstrap.js'
 import { createBasemindSkillProvider } from './lib/skills/provider.js'
 import { renderStatus, statusReport } from './lib/status.js'
-import { UPSTREAM } from './lib/upstream.js'
 import { createMcpSession } from './lib/mcp-session.js'
 import { publicToolName } from './lib/schema.js'
 import { createStdioClient } from './lib/stdio-client.js'
@@ -93,8 +93,10 @@ export function apply(ctx, config) {
     initPromise: undefined,
     /** Every discovery root that already had an attempt, lower-cased. */
     attemptedRoots: new Set(),
-    /** The verified binary selection shared by the relay, CLI tool and status. */
+    /** The selected binary, shared by the relay, CLI tool, Dashboard and status. */
     selection: undefined,
+    /** Last config-migration result, so `/basemind-status` can report it. */
+    migration: undefined,
     skillsRegistered: false,
     bootstrapRegistered: false,
     statusRegistered: false,
@@ -132,7 +134,7 @@ export function apply(ctx, config) {
     },
   }
 
-  const binaryManager = createBinaryManager({ ctx, config: settings, logger })
+  const discovery = createBinaryDiscovery({ ctx, config: settings, logger })
 
   const pool = createWorkspacePool({
     config: settings,
@@ -151,29 +153,37 @@ export function apply(ctx, config) {
    * version-independent launch + MCP initialize handshake.
    */
   async function createSession(root, poolSignal) {
-    const selection = await binaryManager.select(root, poolSignal)
-    if (selection?.ok !== true) {
-      throw new Error(`BaseMind binary unavailable: ${selection?.reason ?? 'unknown reason'}`)
-    }
-    if (state.selection?.path !== selection.path || state.selection?.source !== selection.source) {
+    const selection = await discovery.select(root, poolSignal)
+    // Record a failed selection too: the Dashboard and diagnostics must be able to
+    // say *why* BaseMind is unavailable (missing binary, unapproved major) instead
+    // of reporting "nothing selected yet".
+    const changed =
+      state.selection === undefined ||
+      state.selection.path !== selection?.path ||
+      state.selection.source !== selection?.source ||
+      state.selection.ok !== selection?.ok ||
+      state.selection.reason !== selection?.reason
+    if (changed) {
       state.selection = selection
-      const summary = selection.version === undefined
-        ? `${selection.source} -> ${selection.path} (version unverified)`
-        : `${selection.source} -> ${selection.path} (BaseMind ${selection.version})`
-      if (state.selectionLogged !== summary) {
-        state.selectionLogged = summary
-        logger?.info?.(`[dsh-basemind-plugin] binary: ${summary}`)
+      if (selection?.ok === true) {
+        const summary = `${selection.source} -> ${selection.path} (BaseMind ${String(selection.version)})`
+        if (state.selectionLogged !== summary) {
+          state.selectionLogged = summary
+          logger?.info?.(`[dsh-basemind-plugin] binary: ${summary}`)
+        }
       }
       readiness.notify()
     }
-    void binaryManager.noteWorkspace?.(root, selection)
-    const launch = await resolveLaunch({
+    if (selection?.ok !== true) {
+      throw new Error(`BaseMind binary unavailable: ${selection?.reason ?? 'unknown reason'}`)
+    }
+    const launch = await buildRelayLaunch({
       config: settings,
       ctx,
+      exe: selection.path,
       root,
       signal: poolSignal,
       logger,
-      selection,
     })
     const client = createStdioClient({
       argv: launch.argv,
@@ -339,15 +349,13 @@ export function apply(ctx, config) {
   }
 
   /**
-   * The argv-only CLI adapter, present only when a verified binary is serving the
-   * MCP tools. `any` mode leaves the CLI contract unverified, so it stays off.
+   * The argv-only CLI adapter, present only while the selected binary is serving the
+   * MCP tools.
    */
   function cliDefinition() {
     if (!settings.cliTool) return undefined
     const selection = state.selection
-    // `verified` folds in the policy and the legacy npx case: only a pinned,
-    // version-checked binary may expose the CLI contract and the skills text.
-    if (selection?.ok !== true || selection.verified !== true) return undefined
+    if (selection?.ok !== true) return undefined
     try {
       return createCliTool({ serverName, binary: selection, ctx, config: settings, logger })
     } catch (error) {
@@ -739,15 +747,15 @@ export function apply(ctx, config) {
   }
 
   /**
-   * Register the vendored official skills behind `ctx.skills`, once. The provider
-   * returns an empty catalog until a verified binary is actually serving tools.
+   * Register the DSH-specific BaseMind skill behind `ctx.skills`, once. The provider
+   * returns an empty catalog until a binary is actually serving tools.
    */
   function registerSkills() {
     if (state.skillsRegistered || !settings.skills) return
-    if (state.selection?.verified !== true) return
+    if (state.selection?.ok !== true) return
     const skills = ctx.get?.('skills')
     if (skills === undefined || skills === null) {
-      logger?.debug?.('[dsh-basemind-plugin] ctx.skills is unavailable; official skills are not registered')
+      logger?.debug?.('[dsh-basemind-plugin] ctx.skills is unavailable; the basemind skill is not registered')
       return
     }
     try {
@@ -776,15 +784,10 @@ export function apply(ctx, config) {
         logger,
         getText: () => {
           if (!readiness.ok()) return ''
-          const selection = state.selection
-          const verified = settings.binaryPolicy !== 'any' && selection?.verified === true
           return bootstrapText({
             ready: true,
-            verified,
             serverName,
-            version: verified ? selection?.version ?? UPSTREAM.version : undefined,
-            source: verified ? selection?.source : undefined,
-            cliToolName: verified && settings.cliTool ? publicToolName(serverName, 'cli') : null,
+            cliToolName: settings.cliTool ? publicToolName(serverName, 'cli') : null,
             skills: settings.skills,
           })
         },
@@ -807,9 +810,21 @@ export function apply(ctx, config) {
     try {
       const dispose = commands.register({
         name: 'basemind-status',
-        description: "Show this machine's BaseMind binary, its version, and whether it matches this plugin",
+        description: "Show this machine's BaseMind binary, its version, and whether its major is approved",
         handler: async () => {
-          const report = await statusReport({ manager: binaryManager, config: settings, platform: process.platform })
+          const report = await statusReport({
+            discovery,
+            config: settings,
+            tools: {
+              ready: state.ready === true,
+              count: state.generation?.definitions.length,
+              reason: state.blocked === true ? 'a tool-name collision stopped this plugin' : undefined,
+            },
+            cliTool: { registered: state.generation?.definitions.some((definition) => definition.name === publicToolName(serverName, 'cli')) === true },
+            dashboard: { registered: state.dashboardRegistered === true },
+            skills: { registered: state.skillsRegistered === true },
+            migration: state.migration,
+          })
           return { kind: 'success', text: renderStatus(report) }
         },
       })
@@ -887,12 +902,12 @@ export function apply(ctx, config) {
       }
       state.dashboard = undefined
     }
-    // Stop a managed download first: relays are cheap to terminate, but a
-    // half-written asset would linger in the cache until the next sweep.
+    // Stop the discovery's probe cache before the relays go: nothing may re-probe
+    // a binary this shutdown already released.
     try {
-      await binaryManager.dispose()
+      await discovery.dispose()
     } catch (error) {
-      logger?.warn?.(`[dsh-basemind-plugin] disposing the binary manager threw: ${message(error)}`)
+      logger?.warn?.(`[dsh-basemind-plugin] disposing the binary discovery threw: ${message(error)}`)
     }
     if (state.retryTimer !== undefined) {
       clearTimeout(state.retryTimer)
@@ -927,6 +942,52 @@ export function apply(ctx, config) {
     readiness.notify()
   }
 
+  let migrationRan = false
+
+  /**
+   * Remove the retired installer fields from this row's persisted config, once.
+   *
+   * Writes through the official `configEditor` transaction, so a failure leaves the
+   * profile patch as it was. It can never fail startup, and it runs after the
+   * registration surfaces exist because the edit may reload this row.
+   */
+  function scheduleConfigMigration() {
+    if (migrationRan) return
+    let configEditor
+    try {
+      configEditor = ctx.get?.('configEditor')
+    } catch {
+      configEditor = undefined
+    }
+    if (configEditor === undefined || configEditor === null) {
+      // Staying silent would break the documented "or `/basemind-status` says so"
+      // promise: a stale row would keep asking for an installer this plugin no
+      // longer has, with nothing reporting it. A clean config reports nothing.
+      if (hasDeprecatedFields(config ?? {})) {
+        state.migration ??= {
+          ok: false,
+          status: 'unavailable',
+          reason:
+            'the DSH configEditor service is not available, so the retired dsh-basemind fields were left in place; ' +
+            'remove ' + DEPRECATED_FIELDS.join(', ') + ' from the row config by hand',
+        }
+      }
+      return
+    }
+    migrationRan = true
+    void migrateRowConfig({ configEditor, config: config ?? {}, logger })
+      .then((result) => {
+        state.migration = result
+        if (result.status === 'unavailable' || result.status === 'failed') {
+          logger?.warn?.('[dsh-basemind-plugin] config migration: ' + String(result.reason))
+        }
+      })
+      .catch((error) => {
+        state.migration = { ok: false, status: 'failed', reason: message(error) }
+        logger?.warn?.('[dsh-basemind-plugin] config migration threw: ' + message(error))
+      })
+  }
+
   let retryListenerDispose
   const effectResult = ctx.effect(() => {
     retryListenerDispose = ctx.on('agent/created', (payload) => {
@@ -943,6 +1004,7 @@ export function apply(ctx, config) {
     })
     registerStatusCommand()
     registerDashboard()
+    scheduleConfigMigration()
     // A composition may mount the Web server after this row. Cordis has no generic
     // 'ready' event; `ctx.inject` is the host's own way to wait for an optional
     // service, so it re-runs the (guarded) registration when webServer appears.
@@ -950,6 +1012,13 @@ export function apply(ctx, config) {
       if (typeof ctx.inject === 'function') ctx.inject(['webServer'], () => { registerDashboard() })
     } catch (error) {
       logger?.debug?.(`[dsh-basemind-plugin] webServer injection is unavailable: ${message(error)}`)
+    }
+    // The configuration editor may also mount after this row; the migration is
+    // idempotent and guarded, so waiting for it is safe.
+    try {
+      if (typeof ctx.inject === 'function') ctx.inject(['configEditor'], () => { scheduleConfigMigration() })
+    } catch (error) {
+      logger?.debug?.(`[dsh-basemind-plugin] configEditor injection is unavailable: ${message(error)}`)
     }
     void startPrimary()
     return async () => {
@@ -966,7 +1035,7 @@ export function apply(ctx, config) {
     // Best-effort fail-fast: a loader that awaits `apply` observes the preflight
     // failure. A loader that does not await keeps the background behaviour.
     return (async () => {
-      const selection = await binaryManager.select(ctx.workingDirectory.defaultDirectory, undefined)
+      const selection = await discovery.select(ctx.workingDirectory.defaultDirectory, undefined)
       if (selection?.ok !== true) {
         throw new Error(`BaseMind binary unavailable: ${selection?.reason ?? 'unknown reason'}`)
       }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { DEFAULTS, resolveConfig } from '../lib/config.js'
+import { DEFAULTS, DEPRECATED_FIELDS, resolveConfig } from '../lib/config.js'
 
 /** Collect warnings so assertions can check that a correction was reported once. */
 function recorder() {
@@ -13,13 +13,13 @@ test('an empty config resolves to the documented defaults', () => {
   const settings = resolveConfig({})
   assert.equal(settings.serverName, 'basemind')
   assert.equal(settings.command, 'basemind')
+  assert.equal(settings.commandExplicit, false)
   assert.deepEqual(settings.args, ['serve'])
   assert.deepEqual(settings.env, {})
   assert.equal(settings.toolCallTimeoutMs, 120_000)
   assert.equal(settings.startupTimeoutMs, 60_000)
   assert.equal(settings.maxClients, 32)
-  assert.equal(settings.autoProvision, false)
-  assert.equal(settings.npxSpec, 'basemind@latest')
+  assert.equal(settings.approvedMajor, 0)
   assert.equal(settings.failOnStartupError, false)
   assert.equal(settings.logStderr, true)
 })
@@ -74,7 +74,7 @@ test('args keep only strings and default when not an array', () => {
   assert.deepEqual(resolveConfig({ args: 'serve' }).args, ['serve'])
 })
 
-test('a configured --root in args is preserved here and stripped later by resolveLaunch', () => {
+test('a configured --root in args is preserved here and stripped later by the launcher', () => {
   assert.deepEqual(resolveConfig({ args: ['serve', '--root', '/tmp/x'] }).args, ['serve', '--root', '/tmp/x'])
 })
 
@@ -106,28 +106,31 @@ test('a non-numeric timeout warns and keeps the default', () => {
 })
 
 test('booleans accept real booleans and the strings true/false', () => {
-  assert.equal(resolveConfig({ autoProvision: true }).autoProvision, true)
-  assert.equal(resolveConfig({ autoProvision: 'true' }).autoProvision, true)
+  assert.equal(resolveConfig({ logStderr: true }).logStderr, true)
+  assert.equal(resolveConfig({ dashboard: 'true' }).dashboard, true)
   assert.equal(resolveConfig({ logStderr: 'false' }).logStderr, false)
   assert.equal(resolveConfig({ failOnStartupError: 'false' }).failOnStartupError, false)
 })
 
 test('an invalid boolean warns and keeps the default', () => {
   const { warnings, logger } = recorder()
-  const settings = resolveConfig({ autoProvision: 3 }, { logger })
-  assert.equal(settings.autoProvision, DEFAULTS.autoProvision)
+  const settings = resolveConfig({ skills: 3 }, { logger })
+  assert.equal(settings.skills, DEFAULTS.skills)
   assert.equal(warnings.length, 1)
 })
 
-test('empty strings for command and npxSpec fall back to defaults', () => {
-  assert.equal(resolveConfig({ command: '   ' }).command, 'basemind')
-  assert.equal(resolveConfig({ npxSpec: '' }).npxSpec, 'basemind@latest')
+test('a blank command falls back to the default and is not explicit', () => {
+  const { warnings, logger } = recorder()
+  const settings = resolveConfig({ command: '   ' }, { logger })
+  assert.equal(settings.command, 'basemind')
+  assert.equal(settings.commandExplicit, false)
+  assert.match(warnings[0], /command/)
 })
 
-test('a custom command and npxSpec survive validation', () => {
-  const settings = resolveConfig({ command: 'C:\\Tools\\basemind.exe', npxSpec: 'basemind@0.31.0' })
-  assert.equal(settings.command, 'C:\\Tools\\basemind.exe')
-  assert.equal(settings.npxSpec, 'basemind@0.31.0')
+test('an explicit command survives validation and is marked explicit', () => {
+  const settings = resolveConfig({ command: 'C:/Tools/basemind.exe' })
+  assert.equal(settings.command, 'C:/Tools/basemind.exe')
+  assert.equal(settings.commandExplicit, true)
 })
 
 test('discoveryRoot defaults to agent and keeps every known strategy', () => {
@@ -145,54 +148,68 @@ test('an unknown discoveryRoot warns once and falls back to agent', () => {
   assert.match(warnings[0], /discoveryRoot/)
 })
 
-test('binaryDownload defaults to true so a fresh install can self-provision', () => {
-  assert.equal(DEFAULTS.binaryDownload, true)
-  assert.equal(resolveConfig({}).binaryDownload, true)
-  assert.equal(resolveConfig({ binaryDownload: 'false' }).binaryDownload, false)
-  assert.equal(resolveConfig({ binaryDownload: true }).binaryDownload, true)
+test('approvedMajor defaults to the initial baseline and accepts a non-negative integer', () => {
+  assert.equal(DEFAULTS.approvedMajor, 0)
+  assert.equal(resolveConfig({}).approvedMajor, 0)
+  assert.equal(resolveConfig({ approvedMajor: 0 }).approvedMajor, 0)
+  assert.equal(resolveConfig({ approvedMajor: 1 }).approvedMajor, 1)
+  assert.equal(resolveConfig({ approvedMajor: '2' }).approvedMajor, 2)
 })
 
-test('an invalid binaryDownload warns and stays enabled', () => {
-  const { warnings, logger } = recorder()
-  assert.equal(resolveConfig({ binaryDownload: 1 }, { logger }).binaryDownload, true)
-  assert.equal(warnings.length, 1)
-})
-
-test('binaryPolicy defaults to exact and accepts only the three documented values', () => {
-  assert.equal(DEFAULTS.binaryPolicy, 'exact')
-  assert.equal(resolveConfig({}).binaryPolicy, 'exact')
-  for (const policy of ['exact', 'minor', 'any']) {
-    assert.equal(resolveConfig({ binaryPolicy: policy }).binaryPolicy, policy)
+test('an invalid approvedMajor warns and falls back to the baseline instead of widening access', () => {
+  for (const value of [-1, 1.5, 'abc', true]) {
+    const { warnings, logger } = recorder()
+    const settings = resolveConfig({ approvedMajor: value }, { logger })
+    assert.equal(settings.approvedMajor, DEFAULTS.approvedMajor, `approvedMajor=${String(value)}`)
+    assert.equal(warnings.length, 1)
   }
 })
 
-test('an unknown binaryPolicy warns once and falls back to exact', () => {
-  const { warnings, logger } = recorder()
-  assert.equal(resolveConfig({ binaryPolicy: 'semver' }, { logger }).binaryPolicy, 'exact')
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /binaryPolicy/)
-})
-
-test('binaryFallback defaults to true and accepts the off switch', () => {
-  assert.equal(DEFAULTS.binaryFallback, true)
-  assert.equal(resolveConfig({}).binaryFallback, true)
-  assert.equal(resolveConfig({ binaryFallback: false }).binaryFallback, false)
-  assert.equal(resolveConfig({ binaryFallback: 'false' }).binaryFallback, false)
-})
-
-test('skills, bootstrap and cliTool default to true and can each be disabled', () => {
-  for (const key of ['skills', 'bootstrap', 'cliTool']) {
-    assert.equal(DEFAULTS[key], true, `${key} default`)
-    assert.equal(resolveConfig({})[key], true)
-    assert.equal(resolveConfig({ [key]: false })[key], false)
-    assert.equal(resolveConfig({ [key]: 'false' })[key], false)
-  }
-})
-
-test('the six new settings are included in the frozen resolved object', () => {
+test('every field v0.2.3 still supports is resolved and frozen', () => {
   const settings = resolveConfig({})
-  for (const key of ['binaryDownload', 'binaryPolicy', 'binaryFallback', 'skills', 'bootstrap', 'cliTool']) {
+  for (const key of [
+    'serverName',
+    'command',
+    'commandExplicit',
+    'args',
+    'env',
+    'toolCallTimeoutMs',
+    'startupTimeoutMs',
+    'coldStartTimeoutMs',
+    'maxClients',
+    'approvedMajor',
+    'failOnStartupError',
+    'logStderr',
+    'discoveryRoot',
+    'skills',
+    'bootstrap',
+    'cliTool',
+    'dashboard',
+    'dashboardHistory',
+  ]) {
     assert.equal(Object.hasOwn(settings, key), true, `${key} must be resolved`)
   }
   assert.equal(Object.isFrozen(settings), true)
+})
+
+test('the retired installer fields are gone from the resolved settings', () => {
+  const settings = resolveConfig({})
+  for (const key of DEPRECATED_FIELDS) {
+    assert.equal(Object.hasOwn(DEFAULTS, key), false, `${key} must not keep a default`)
+    assert.equal(Object.hasOwn(settings, key), false, `${key} must not be resolved`)
+  }
+  assert.deepEqual([...DEPRECATED_FIELDS].sort(), [
+    'autoProvision',
+    'binaryDownload',
+    'binaryFallback',
+    'binaryPolicy',
+    'npxSpec',
+  ])
+})
+
+test('retired fields in a row config are ignored without a warning', () => {
+  const { warnings, logger } = recorder()
+  const settings = resolveConfig({ binaryDownload: true, binaryPolicy: 'any', npxSpec: 'basemind@latest' }, { logger })
+  assert.equal(warnings.length, 0)
+  assert.equal(Object.hasOwn(settings, 'binaryDownload'), false)
 })

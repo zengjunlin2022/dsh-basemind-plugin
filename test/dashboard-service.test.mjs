@@ -53,7 +53,7 @@ function runnerOf(handler) {
 }
 
 function selection() {
-  return { ok: true, source: 'managed', path: 'C:/bin/basemind.exe', version: '0.34.0', compatible: true, verified: true, policy: 'exact', reason: 'match' }
+  return { ok: true, source: 'path', path: 'C:/bin/basemind.exe', version: '0.34.0', major: 0, approvedMajor: 0, compatible: true, verified: true, reason: 'match' }
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -402,4 +402,55 @@ test('the workspace catalogue passes the registry source and its limitation thro
   assert.equal(listed.source, 'workspace-registry')
   assert.equal(listed.items[0].title, 'Repo')
   assert.equal(listed.capabilities.followCurrentSession, false)
+})
+
+test('Diagnostics still explains a missing binary instead of failing the page', async () => {
+  const runner = runnerOf(() => {
+    throw new Error('the CLI must not run without a usable binary')
+  })
+  const service = createDashboardService({
+    workspaces: workspacesOf([{ id: 'ws-1', path: 'C:/repo' }]),
+    history: historyOf(),
+    runner,
+    selection: () => ({ ok: false, source: 'path', reason: 'the BaseMind executable "basemind" could not be resolved: ENOENT', hint: 'install' }),
+  })
+  const payload = await service.diagnostics('ws-1')
+  assert.equal(payload.binary.ready, false)
+  assert.match(payload.binary.reason, /could not be resolved/)
+  assert.equal(payload.binary.hint, 'install')
+  assert.match(payload.binary.installUrl, /^https:\/\/basemind\.ai\//)
+  assert.equal(payload.index.state, 'unknown')
+  assert.deepEqual(payload.doctor.checks, [])
+  assert.match(payload.capabilities.note, /no diagnostics command was run/)
+  assert.equal(runner.calls.length, 0, 'the Dashboard never runs the CLI without a usable binary')
+})
+
+test('Diagnostics names an unapproved major and the Overview 503 names the approval step', async () => {
+  const runner = runnerOf(() => {
+    throw new Error('the CLI must not run without an approved major')
+  })
+  const service = createDashboardService({
+    workspaces: workspacesOf([{ id: 'ws-1', path: 'C:/repo' }]),
+    history: historyOf(),
+    runner,
+    selection: () => ({ ok: false, source: 'path', path: 'C:/bin/basemind.exe', version: '1.0.0', major: 1, approvedMajor: 0, reason: 'BaseMind major 1 is not approved on this machine (approved major: 0)', hint: 'approve-major' }),
+  })
+  const payload = await service.diagnostics('ws-1')
+  assert.equal(payload.binary.ready, false)
+  assert.equal(payload.binary.major, 1)
+  assert.equal(payload.binary.approvedMajor, 0)
+  assert.equal(payload.binary.installUrl, null)
+  assert.match(payload.binary.reason, /not approved/)
+
+  const overview = createDashboardService({
+    workspaces: workspacesOf([{ id: 'ws-1', path: 'C:/repo' }]),
+    history: historyOf(),
+    runner,
+    selection: () => ({ ok: false, reason: 'BaseMind major 1 is not approved', hint: 'approve-major' }),
+  })
+  await assert.rejects(
+    () => overview.overview('ws-1'),
+    (error) => error.code === 'binary-unavailable' && /approvedMajor/.test(error.message),
+    'the Overview 503 tells the operator what to do',
+  )
 })

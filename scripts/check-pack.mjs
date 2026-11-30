@@ -18,9 +18,12 @@ const required = [
   'locale/en.json',
   'locale/zh.json',
   'lib/config.js',
+  'lib/config-migration.js',
   'lib/workspace-pool.js',
   'lib/upstream.js',
-  'lib/binary/manager.js',
+  'lib/binary/discovery.js',
+  'lib/binary/gate.js',
+  'lib/binary/probe.js',
   'lib/skills/provider.js',
   // The optional Dashboard: its Host route family and its browser half. The
   // browser half is what the dsh.client declaration in package.json names, so a
@@ -32,9 +35,9 @@ const required = [
   'lib/dashboard/run.js',
   'lib/dashboard/service.js',
   'lib/dashboard/workspaces.js',
-  'skills/UPSTREAM.json',
-  'skills/LICENSE-basemind.txt',
-  'skills/.dsh-adapt.json',
+  // Exactly one DSH-specific skill. It is documentation, not vendored upstream
+  // content, so it is the only file the package may carry under skills/.
+  'skills/basemind/SKILL.md',
 ]
 
 const missing = required.filter((name) => !have.has(name))
@@ -50,28 +53,17 @@ const forbidden = files.filter(
     /\.(exe|zip|tar\.gz)$/i.test(name),
 )
 
-// A binary must never ride along, whatever its extension or location.
+// A BaseMind binary or a retired managed-install module must never ride along,
+// whatever its extension or location.
 for (const name of files) {
   if (/(^|\/)basemind(\.exe)?$/i.test(name)) forbidden.push(name)
+  if (/^lib\/binary\/(archive|checksums|download|manager|platform)\.js$/.test(name)) forbidden.push(name)
 }
 
-// Vendored skills may only contain the known content files: an extensionless
-// `basemind` under skills/ would otherwise slip past the extension check.
-const ALLOWED_SKILL_FILE = /^skills\/(?:[^/]+\/(?:SKILL|index)\.md|UPSTREAM\.json|LICENSE-basemind\.txt|\.dsh-adapt\.json)$/
+// The single skill directory may contain only its SKILL.md.
+const ALLOWED_SKILL_FILE = /^skills\/basemind\/SKILL\.md$/
 for (const name of files) {
   if (name.startsWith('skills/') && !ALLOWED_SKILL_FILE.test(name)) forbidden.push(name)
-}
-
-// Every vendored skill directory must ship with both files, and none of the ten
-// official names may be missing from the tarball.
-const skillDirs = files.filter((name) => /^skills\/[^/]+\/SKILL\.md$/.test(name))
-const skillNames = skillDirs.map((name) => name.split('/')[1])
-if (skillNames.length !== 10) missing.push(`skills/** must contain 10 SKILL.md files (found ${skillNames.length})`)
-for (const name of skillNames) {
-  if (!have.has(`skills/${name}/index.md`)) missing.push(`skills/${name}/index.md`)
-}
-if (files.some((name) => /^skills\/.+\/(references|scripts|assets)\//.test(name))) {
-  missing.push('skills/** must not ship sub-resources (upstream has none)')
 }
 
 if (missing.length > 0 || forbidden.length > 0) {

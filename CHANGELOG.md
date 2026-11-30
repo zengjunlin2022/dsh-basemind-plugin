@@ -4,6 +4,70 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-11-30
+
+**Breaking behaviour change, shipped under a patch version deliberately.** v0.2.3
+stops being an installer: the plugin no longer downloads, verifies, extracts,
+installs or pins BaseMind, and it no longer ships BaseMind's own documentation.
+Anyone who relied on the managed copy must install BaseMind themselves and point
+`command` or `BASEMIND_BIN` at it.
+
+### Changed
+
+- **Local discovery replaced the Binary Manager.** One executable per Host is chosen
+  by a fixed order — explicit `command`, then `BASEMIND_BIN`, then `basemind` on
+  `PATH` — probed once through the same argv shaper the relay uses, and shared by the
+  MCP relay, the CLI tool, the Dashboard and `/basemind-status`. An explicit value
+  that cannot be resolved or parsed fails instead of silently falling back, and no
+  network request happens on any path.
+- **A SemVer major gate replaced the version pin.** `approvedMajor` (default `0`)
+  is the only major allowed to run; a `0.x` minor bump never needs confirmation, and
+  a different major is refused before any relay, CLI call or Dashboard scan starts.
+  The plugin never approves a major on its own.
+- **One DSH-specific `basemind` skill replaced the ten vendored upstream skills.**
+  It covers capability choice, evidence checking, workspace routing and the native
+  fallback, and lists no fixed tool names, parameters or versions, so it cannot drift
+  from the running server. Any user-defined skill with the same name still wins.
+- **The bootstrap prompt note is shorter and version-free.** It no longer repeats
+  BaseMind's instructions or enumerates CLI verbs; the server's instructions, tool
+  descriptions and schemas are the playbook.
+- **The retired row fields are migrated away once**, through DSH's official
+  `configEditor` transaction (atomic, comment-preserving, rolled back on failure):
+  `binaryDownload`, `binaryPolicy`, `binaryFallback`, `autoProvision`, `npxSpec`.
+  Only those five keys are touched. If the editor or the row is unavailable the file
+  is left untouched and the reason is reported.
+- **Dashboard degradation is explicit.** Diagnostics shows the selected binary's
+  path, source, version and approved major; unknown data stays unavailable rather
+  than `0`, and a failing command degrades one card instead of the page.
+
+### Removed
+
+- `lib/binary/{manager,archive,checksums,download,platform}.js`, the
+  `Managed binary` workflow, the managed-install fixtures and integration suite, and
+  `scripts/sync-basemind-skills.mjs` with `skills/.dsh-adapt.json` and
+  `skills/UPSTREAM.json`.
+- The ten vendored skills and their license copy.
+- The `sync:skills` and `check:skills` npm scripts.
+
+### Unchanged
+
+- Per-workspace relay sharing, MCP schema normalisation, resources,
+  `structuredContent`, workspace routing, relay recovery and disposal.
+- The Dashboard's four tabs, scan history, mutual exclusion, loopback/same-origin
+  fence and fixed argv.
+- The CLI tool's read-only allowlist, timeout, cancellation, output caps and spill.
+- The old managed cache directory itself: it is never traversed, executed or deleted.
+
+### Verification
+
+- `npm run verify` green on Windows x64, Node 24.20.0.
+- The external-binary suites pass 9/9 against a real BaseMind **0.34.0** installed
+  outside the plugin (`BASEMIND_BIN`), including the MCP handshake, per-root routing,
+  resources and a real tool call.
+- Real Desktop/Agent acceptance for v0.2.3 is **NOT RUN**; see
+  `docs/2026-11-30-basemind-decoupling-v0.2.3-report.md` for the blocker and the
+  remaining risk.
+
 ## [0.2.2] - 2026-11-25
 
 ### Added
