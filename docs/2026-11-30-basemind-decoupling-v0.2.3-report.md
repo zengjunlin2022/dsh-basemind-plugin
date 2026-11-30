@@ -11,12 +11,13 @@
 **READY（程式碼與機器層驗收通過；Agent 層驗收 BLOCKED，不宣稱已驗證）**
 
 - 單元／整合／bundle／pack 契約全綠；真實 BaseMind 0.34.0 外部 binary integration 9/9。
-- DSH 0.2.2-rc.5 測試 Desktop 實機：插件載入、Dashboard 路由可用、T05 配置遷移與
-  T16 fail-open 實測通過。
-- **Agent 層**（T04、T06、T07、T08、T11 的真實掃描、T14、T15）與性能 10/20/10 仍
-  **BLOCKED／NOT RUN**：測試 Desktop 的模型憑證存在於其 credentials store，但本任務
-  無法在無人值守下建立並送出 session（Desktop 只暴露視窗橋接，session 走 GUI）。
-  依 Plan §9，這些項目不得以 mock 冒充，報告與文件一律標示未驗證。
+- DSH 0.2.2-rc.5 測試 Desktop 實機：插件載入、Dashboard 路由可用、T04 major 閘門
+  （未批准→relay 0；批准＋重啟→relay 1）、T05 配置遷移、T11 真實 incremental 掃描、
+  T14 重啟重新發現、T16 fail-open 均實測通過。
+- **Agent 層**（T06 首輪時序、T07 真實模型調用、T08 兩個並行 session）與性能 10/20/10
+  仍 **BLOCKED／NOT RUN**：測試 Desktop 的模型憑證存在於其 credentials store，但本任務
+  無法在無人值守下建立並送出訊息（Desktop 只暴露視窗橋接，對話走 GUI）。依 Plan §9，
+  這些項目不得以 mock 冒充，報告與文件一律標示未驗證。
 
 > 2026-11-30 使用者另外明確授權：commit／push origin main、並在 main CI 綠後建立
 > annotated tag `v0.2.3` 觸發 release workflow。實際發布結果見 §9。
@@ -100,21 +101,21 @@ gate，不是被掩蓋的失敗；PATH 上有 0.34.0 時只剩 1 個 skip。
 | T01 command/ENV/PATH | **PASS** | `test/binary-discovery.test.mjs`（三來源優先序、單一絕對路徑、併發共用一次探測） |
 | T02 顯式無效/缺失/舊 cache | **PASS** | 同上：不 fallback、不探測舊 cache、symlink 無法繞過、舊 cache 存在時 PATH 勝出且無寫入 |
 | T03 同 major 不同版本／舊 fixture | **PASS** | 0.35.0 允許、0.34.0 真實整合、fixtures 未被硬編碼 |
-| T04 未批准 major／批准／重啟 | **BLOCKED** | 閘門、文案、failure 一律不啟動 relay 皆有單元證據；真實 Desktop 的批准／重啟流程需要 Agent session，環境無法無人值守建立（見 §1） |
+| T04 未批准 major／批准／重啟 | **PASS**（實機） | 受控 shim 只把 `--version` 回報成 `basemind 1.0.0`，其餘轉給真實 0.34.0。未批准：`binary.ready:false`、`major:1`、`approvedMajor:0`、`hint:approve-major`、**relay 0**、index unknown、doctor 0 項。設定 `approvedMajor: 1` 重啟後：`ready:true`、`major:1`、`approvedMajor:1`、**relay 1**（vue3-demo）、index ready、doctor 8 項 |
 | T05 舊配置升級／重複遷移／失敗 | **PASS**（實機） | 2026-11-30 於 DSH_TEST Desktop：測試 row 加入 `binaryDownload`／`binaryPolicy` → `restart-test.ps1` → profile patch 被官方 editor 重寫（mtime 18:17:50），兩個退役欄位移除，`command`／`env` 與其餘 4 個 row 完整保留；模組層另覆蓋 clean／migrated／idempotent／unavailable／failed／未知欄位 |
 | T06 首輪／慢啟動／逾時 | **PARTIAL** | index 測試覆蓋等待、逾時、late directory、暫時失敗可重試；真實 Agent 首輪 **NOT RUN** |
 | T07 真實 Agent 調用工具 | **BLOCKED** | 測試 profile 的 credentials store 有 `DEEPSEEK_API_KEY` ref，但 Desktop 只暴露視窗橋接；無人值守無法建立並送出 session |
 | T08 多 session A/B + cd | **PARTIAL** | workspace-pool 與 routing 單元測試 PASS（含 Windows 大小寫鍵）；真實兩 repo **BLOCKED**（同 T07） |
 | T09 resources/structuredContent | **PASS** | 真實 0.34.0 的 resources list/read；index 測試的 structuredContent envelope |
 | T10 CLI 白名單／惡意 argv／逾時 | **PASS** | `test/cli-tool.test.mjs` |
-| T11 四頁 + 真實掃描 | **PARTIAL** | 實機 Dashboard 路由可用（`/workspaces` 200、`/diagnostics` 400 missing-workspace，載入成功）；真實掃描需要 selection，而 selection 只在 session 建立後才產生 → 真實掃描 **BLOCKED**（同 T07） |
-| T12 部分接口缺失/異常 | **PASS**（單元 + 實機路由） | 未知值為 `null`、單一頁面失敗不阻斷其他；實機 diagnostics 在無 binary 時回局部降級 payload |
-| T13 崩潰／恢復／停用 | **PARTIAL** | relay close 恢復 x2、shutdown 順序、route 先於 relay dispose、unload 終止自身 relay；真實程序 **NOT RUN** |
-| T14 更新 BaseMind 後重啟 | **NOT RUN** | 需替換 binary＋重啟＋session 驗證 |
-| T15 最新穩定版 + rc.5 全功能 | **NOT RUN** | 0.34.0 為本輪驗證基準；未查證是否為「最新穩定版」 |
-| T16 缺失 Binary 的真實 Desktop | **PASS**（載入與 fail-open） | 實機：`command` 指向不存在路徑 → Desktop 正常啟動、Dashboard 路由仍回 200／400、插件未阻斷 Host；「status 顯示原因」需 session，未驗證 |
-| T17 verify / pack / CI | **PASS** | 本機 verify／check:pack PASS；main CI 兩個 matrix job 全綠（見 §9） |
-| T18 既有資料保護 | **PASS**（設計 + 單元） | 無刪除程式碼；舊 cache 仍在磁碟；`test/binary-discovery` 斷言不寫入 |
+| T11 四頁 + 真實掃描 | **PASS**（資料面與掃描） | 實機：`/workspaces` 200、`/overview` 200（vue3-demo，4 files，javascript/vue）、`/diagnostics` 200（binary ready、relay 1、doctor 8 項）；POST `/scan` → 202 排隊，輪詢到 `completed`（incremental、scope `README.md`、scanned 1、elapsed 51 ms），歷史 10 筆。UI 互動（按鈕、頁籤切換）未以滑鼠操作，屬 **NOT RUN** |
+| T12 部分接口缺失/異常 | **PASS**（單元 + 實機路由） | 未知值為 `null`、單一頁面失敗不阻斷其他；實機 diagnostics 在 binary 不可用時回局部降級 payload，Overview 503 帶原因與下一步 |
+| T13 崩潰／恢復／停用 | **PARTIAL** | relay close 恢復 x2、shutdown 順序、route 先於 relay dispose、unload 終止自身 relay；真實程序崩潰／卸載未演練 |
+| T14 更新 BaseMind 後重啟 | **PASS**（重啟重新發現） | 同一個測試 profile 在 `bin/basemind.exe`（0.34.0）與 `shim\pm-major1.cmd`（1.0.0）之間切換並重啟：每次 `/diagnostics` 都反映新的 path／version／major，relay 依閘門結果啟動或拒絕；沒有運行中熱切換 |
+| T15 最新穩定版 + rc.5 全功能 | **PARTIAL** | 以 0.34.0（本輪驗證基準）在 rc.5 上跑通 MCP relay、doctor、真實 scan 與 Dashboard 資料；未查證 0.34.0 是否為官方最新穩定版，Agent 對話未驗證 |
+| T16 缺失 Binary 的真實 Desktop | **PASS**（載入與 fail-open） | 實機：`command` 指向不存在路徑 → Desktop 正常啟動、`/workspaces` 200、`/diagnostics` 400 missing-workspace、插件未阻斷 Host；「status 顯示原因」需 session，未驗證 |
+| T17 verify / pack / CI | **PASS** | 本機 check／pack（35 files）／test 全綠；main CI 兩個 matrix job 綠（§9） |
+| T18 既有資料保護 | **PASS**（設計 + 單元 + 實機） | 無刪除程式碼；正式 DSH 未被觸碰；舊 managed cache 仍在磁碟；測試 profile 只改 `dsh-basemind` row，其餘 4 個 row 與 `BASEMIND_*` 隔離路徑保留 |
 
 ## 4. 性能
 
@@ -218,3 +219,54 @@ Plan 要求的交錯性能對照（10 cold start / 20 warm RTT / 10 Agent 任務
 
 驗證：`npm run verify` PASS（tests 382／pass 372／fail 0／skipped 10）；真實 BaseMind
 0.34.0 外部 binary integration 9/9 PASS。
+
+## 9. v0.2.3 發布記錄（2026-11-30）
+
+使用者於本次定時任務明確授權：commit、push origin main、以及在 main CI 綠後推送
+annotated tag `v0.2.3`（由 release workflow 執行 npm publish 與 GitHub Release）。
+除此之外未建立其他 tag、未手動 publish、未改 secrets、未刪除或移動既定 tag。
+
+### 推送
+
+| 項目 | 值 |
+| --- | --- |
+| 既有 commit（使用者建立，未 amend） | `b292616` refactor(binary): 移除安装器角色改用本机探索与主版本閘门 |
+| 本輪修正 commit | `9746867` fix(test): 跨平台辨識 relay argv 並回填 v0.2.3 驗收文件 |
+| origin/main | `9746867`（兩次 push 均為 fast-forward） |
+
+### main CI
+
+| run | SHA | 結果 |
+| --- | --- | --- |
+| [46401454619](https://github.com/zengjunlin2022/dsh-basemind-plugin/actions/runs/46401454619) | `9746867` | **success** — `test (ubuntu-latest, node 24.20.0)`、`test (windows-latest, node 24.20.0)` 皆綠 |
+| 46398154582 | `b292616` | failure — ubuntu 的兩個 F1 測試因 `trackRelays` 只認 Windows cmd payload；已由 `9746867` 修復（新增 `isRelayArgv()` 與四種 argv 形狀的單元測試） |
+
+### Tag 與 release
+
+| 項目 | 值 |
+| --- | --- |
+| annotated tag | `v0.2.3` → `9746867`（`git tag -a`，只推 `refs/tags/v0.2.3`，未用 `--tags`／`--force`） |
+| Release run | [46402036797](https://github.com/zengjunlin2022/dsh-basemind-plugin/actions/runs/46402036797) — **success** |
+| npm | `dsh-basemind-plugin@0.2.3` 已發佈；`dist-tags.latest = 0.2.3`；tarball `https://registry.npmjs.org/dsh-basemind-plugin/-/dsh-basemind-plugin-0.2.3.tgz` |
+| GitHub Release | https://github.com/zengjunlin2022/dsh-basemind-plugin/releases/tag/v0.2.3 — 含 `dsh-basemind-plugin-0.2.3.tgz` 與 `SHA256SUMS.txt` |
+
+註記：npm 發佈後 registry 邊緣約 4 分鐘才回 200，workflow 內建的 60 秒驗證窗因此
+印出 warning（publish 本身成功、含 provenance）；本機 `npm` 指向 `registry.npmmirror.com`，
+所以本機 `npm view` 會落後，驗證一律以 `registry.npmjs.org` 為準。
+
+### 真機驗收環境
+
+- DSH_TEST Desktop 0.2.2-rc.5，測試 profile 以 `link:` 指向本 repo（0.2.3）。
+- BaseMind 0.34.0 完整安裝樹複製到 `D:\02_zengjunlin\DSH_TEST\basemind\bin\`（與
+  `BASEMIND_DATA_HOME` 同磁碟，避免 comms daemon 跨磁碟 lock 失敗），測試 row 以
+  `command` 指向它；`BASEMIND_DATA_HOME`／`BASEMIND_COMMS_DIR` 維持隔離。
+- T04 使用受控 shim `DSH_TEST\basemind\shim\pm-major1.cmd`（只改寫 `--version`，
+  其餘轉給真實 binary），未提交進 repo。
+- 原始 profile 備份：`desktop-home/profiles/desktop/cordis.patch.yml.bak-20261130T181500`；
+  收尾後 row 保留 `command`（指向 D: 的 0.34.0），移除 `approvedMajor` 與 shim。
+
+### 剩餘風險
+
+- T06／T07／T08 與性能 10／20／10 未驗證（無人值守無法建立模型對話 session）。
+- T15 只證明 0.34.0 在 rc.5 上可用，未查證是否為官方最新穩定版。
+- T11 的 UI 互動（點擊頁籤／按鈕）以 HTTP 路由與資料驗證代替，未實際操作滑鼠。

@@ -10,9 +10,10 @@
 
 - Plan 的實作條目（Phase 1–5）與交付條目已完成並勾選；Phase 0 的兩項（最新穩定版查證、
   性能基線）與 Phase 7 的兩項（逐次 scoped re-review、完全不自動 stage）維持未勾選並附註。
-- 驗收：T01–T03、T05、T09、T10、T12、T16、T17、T18 通過；T04、T06、T07、T08、T11 的
-  真實 Agent／掃描、T14、T15 與性能 10／20／10 為 BLOCKED／NOT RUN（原因見
-  [Execution Report §1、§3](./2026-11-30-basemind-decoupling-v0.2.3-report.md)）。
+- 驗收：T01–T05、T09–T12、T14、T16–T18 通過（T11 的 UI 滑鼠互動、T12 的部分異常
+  情境仍以單元／路由驗證代替）；T06、T07、T08、T15 與性能 10／20／10 為
+  BLOCKED／NOT RUN（原因見
+  [Execution Report §1、§3、§9](./2026-11-30-basemind-decoupling-v0.2.3-report.md)）。
 - 本輪由使用者明確授權：commit、push origin main、於 main CI 綠後 push annotated tag
   `v0.2.3`。發布結果見 Report §9。
 
