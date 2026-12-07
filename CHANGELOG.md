@@ -4,6 +4,49 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4-alpha.1] - 2026-12-07
+
+**Pre-release for DSH `0.2.3-alpha.4` only.** This version raises `engines.dsh` to
+`>=0.2.3-alpha.4 <0.3.0-0`, so it will **not** install on the current stable
+Desktop (`0.2.2-rc.5`); users still on a 0.2.2 build must stay on `0.2.3.x`.
+It is published under the `next` dist-tag, and `latest` stays on `0.2.3`.
+
+### Changed
+
+- **`engines.node` is now `>=24.22.3`** (Volta pins `24.22.3`). DSH `0.2.3-alpha.4`
+  declares `^24.22.3 || >=26.13.1`, so the previous `24.20.0` floor can no longer
+  build or run the target runtime. CI, the compatibility workflow and the release
+  workflow now all pin `24.22.3`.
+- **`engines.dsh` is now `>=0.2.3-alpha.4 <0.3.0-0`.**
+
+### Compatibility
+
+Checked every DSH seam this plugin touches against the `dsh-v0.2.3-alpha.4` source
+(`da0d984253`) rather than against release notes. The verdict for each item, with
+file/line evidence, is in
+[`docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md`](./docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md).
+
+- Unchanged and still correct: `ctx.tools.register/get`, `ToolDefinition`,
+  `systemPrompt.section`/`getSectionOrder`, `ctx.get` returning `undefined` for an
+  absent optional service, `mcpResources`, `configEditor`, `workspaceRegistry`,
+  `skills`, `commands`, `locale`, the client module loader, `plugins.row.config`,
+  and the `[error=<code>]` / `[jsonrpc=<code>]` result projection.
+- No code change was needed for `ToolDefinition.environment`: a stdio-bridged MCP
+  tool runs in the Host process and is bound to this machine, which is exactly what
+  omitting the field means. Declaring `bound` or `independent` would misreport it.
+- No per-step conditional tool enablement was adopted: DSH's equivalent
+  (`restrict` / `AgentToolRegistry`) is per-Agent visibility, while this plugin's
+  tool set is authoritative from MCP `tools/list` discovery.
+- `ctx.emit`, `Session`, the removed `working_directory` tool, and subpath imports
+  are not used by this plugin, so those changes cannot affect it.
+
+### Known limitations
+
+- Real-machine verification for this release is **Windows only**; macOS and Linux
+  are covered by CI alone.
+- The release workflow publishes pre-release tags to the `next` dist-tag and marks
+  the GitHub Release as a pre-release.
+
 ## [0.2.3] - 2026-11-30
 
 **Breaking behaviour change, shipped under a patch version deliberately.** v0.2.3

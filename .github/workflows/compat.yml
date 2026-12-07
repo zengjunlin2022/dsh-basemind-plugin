@@ -67,7 +67,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
-          node-version: 24.20.0
+          node-version: 24.22.3
 
       - name: Resolve the pinned BaseMind version
         shell: bash

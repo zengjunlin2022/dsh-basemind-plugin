@@ -30,7 +30,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
-          node-version: 24.20.0
+          node-version: 24.22.3
           registry-url: https://registry.npmjs.org
 
       - name: Resolve the pinned BaseMind version
@@ -56,6 +56,9 @@ jobs:
           fi
 
       - name: Verify the tag matches package.json
+        # A pre-release version is published to the `next` dist-tag and its GitHub
+        # Release is marked as a pre-release; a stable version keeps publishing to
+        # `latest` exactly as before. `latest` must never move to a pre-release.
         run: |
           version="$(node -p "require('./package.json').version")"
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -63,7 +66,15 @@ jobs:
             exit 1
           fi
           case "$version" in
-            *-*) echo "::error::pre-release versions are not published by this workflow; use a plain vX.Y.Z tag"; exit 1 ;;
+            *-*)
+              echo "PRERELEASE=true" >> "$GITHUB_ENV"
+              echo "NPM_TAG=next" >> "$GITHUB_ENV"
+              echo "::notice::pre-release $version publishes to the next dist-tag"
+              ;;
+            *)
+              echo "PRERELEASE=false" >> "$GITHUB_ENV"
+              echo "NPM_TAG=latest" >> "$GITHUB_ENV"
+              ;;
           esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "releasing dsh-basemind-plugin@$version from $GITHUB_REF_NAME"
@@ -127,7 +138,8 @@ jobs:
         # Trusted publishing: no token. The npm CLI exchanges the GitHub OIDC
         # token (id-token: write) for a short-lived publish token, and provenance
         # is generated automatically for a public repository and public package.
-        run: npm publish --access public
+        # --tag keeps a pre-release off `latest`; npm would otherwise infer `latest`.
+        run: npm publish --access public --tag "$NPM_TAG"
 
       - name: Verify the version is resolvable
         # Best effort: `npm publish` already exited successfully, which is the
@@ -171,12 +183,15 @@ jobs:
             fi
           } > release-notes.md
           cat release-notes.md
+          prerelease_flag=()
+          if [ "$PRERELEASE" = 'true' ]; then prerelease_flag=(--prerelease); fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md "${prerelease_flag[@]}"
             gh release upload "$GITHUB_REF_NAME" "$TARBALL" SHA256SUMS.txt --clobber
           else
             gh release create "$GITHUB_REF_NAME" "$TARBALL" SHA256SUMS.txt \
               --verify-tag \
               --title "$GITHUB_REF_NAME" \
-              --notes-file release-notes.md
+              --notes-file release-notes.md \
+              "${prerelease_flag[@]}"
           fi

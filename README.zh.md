@@ -25,8 +25,8 @@
 
 | 項目 | 需求 |
 | --- | --- |
-| Node.js | `>=24.20.0`（Volta 固定 `24.20.0`） |
-| DeepSeek Harness | `>=0.2.1-rc.3 <0.3.0-0`（`engines.dsh`） |
+| Node.js | `>=24.22.3`（Volta 固定 `24.22.3`） |
+| DeepSeek Harness | `>=0.2.3-alpha.4 <0.3.0-0`（`engines.dsh`） |
 | BaseMind | **需另行安裝。** 任何版本都可接受；新的 SemVer **major** 需要一次人工確認。本倉庫測試以 **0.34.0** 為驗證基準（`lib/upstream.js` 只是出處記錄）。 |
 
 BaseMind 請依官方指引安裝：<https://basemind.ai/start/introduction/>
@@ -158,6 +158,15 @@ v0.2.2 相同。
 不消耗模型 token 的人類指令。它報告已選執行檔、來源與版本、已批准 major、
 MCP／CLI／Dashboard 狀態，以及修正不可用狀態所需要的動作。
 
+## 預發佈 0.2.4-alpha.1
+
+`0.2.4-alpha.1` 對應 DSH `0.2.3-alpha.4` 之後的版本，發佈在 `next` dist-tag
+（`latest` 仍留在 `0.2.3`）。它**無法**安裝在目前的正式 Desktop（`0.2.2-rc.5`）：
+`engines.dsh` 為 `>=0.2.3-alpha.4 <0.3.0-0`，`engines.node` 為 `>=24.22.3`。
+**若你仍在 0.2.2 版本，請留在 `0.2.3.x`**，等 DSH 推出穩定的 0.2.3 再升級。變更內容見
+[`CHANGELOG.md`](./CHANGELOG.md)，逐項相容證據見
+[`docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md`](./docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md)。
+
 ## 從 0.2.2 升級
 
 - 插件不再下載 BaseMind。若原本依賴 managed 副本，請自行安裝 BaseMind，並把
@@ -200,7 +209,7 @@ BASEMIND_BIN=/path/to/basemind BASEMIND_REQUIRE_INTEGRATION=1 \
 ```
 
 `BASEMIND_REQUIRE_INTEGRATION=1` 會把 skip 變成失敗，release gate 不能靠 skip 通過。
-CI 涵蓋 Windows x64 與 Ubuntu x64、Node 24.20.0。
+CI 涵蓋 Windows x64 與 Ubuntu x64、Node 24.22.3。
 
 ## 授權
 

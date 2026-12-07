@@ -30,8 +30,8 @@ profile, and it has no separate client UI of its own.
 
 | Component | Requirement |
 | --- | --- |
-| Node.js | `>=24.20.0` (Volta pins `24.20.0`) |
-| DeepSeek Harness | `>=0.2.1-rc.3 <0.3.0-0` (`engines.dsh`) |
+| Node.js | `>=24.22.3` (Volta pins `24.22.3`) |
+| DeepSeek Harness | `>=0.2.3-alpha.4 <0.3.0-0` (`engines.dsh`) |
 | BaseMind | **Installed separately.** Any release is accepted; a new SemVer **major** needs one human confirmation. The repository's tests are verified against **0.34.0** (`lib/upstream.js`, provenance only). |
 
 Install BaseMind from its official instructions: <https://basemind.ai/start/introduction/>
@@ -181,6 +181,16 @@ A human command that consumes no model tokens. It reports the selected executabl
 its source and version, the approved major, the MCP/CLI/Dashboard state and the
 actions that would fix an unusable state.
 
+## Pre-release 0.2.4-alpha.1
+
+`0.2.4-alpha.1` targets DSH `0.2.3-alpha.4` and later, and is published under the
+`next` dist-tag (`latest` stays on `0.2.3`). It does **not** install on the current
+stable Desktop (`0.2.2-rc.5`): `engines.dsh` is `>=0.2.3-alpha.4 <0.3.0-0` and
+`engines.node` is `>=24.22.3`. **If you are on a 0.2.2 build, stay on `0.2.3.x`**
+until DSH ships a stable 0.2.3. See [`CHANGELOG.md`](./CHANGELOG.md) and the
+compatibility report in
+[`docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md`](./docs/2026-12-07-dsh-v0.2.3-alpha.4-compat-report.md).
+
 ## Upgrading from 0.2.2
 
 - The plugin no longer downloads BaseMind. If you relied on the managed copy, install
@@ -228,7 +238,7 @@ BASEMIND_BIN=/path/to/basemind BASEMIND_REQUIRE_INTEGRATION=1 \
 ```
 
 `BASEMIND_REQUIRE_INTEGRATION=1` turns a skip into a failure, so a release gate cannot
-pass on a skip. CI covers Windows x64 and Ubuntu x64 on Node 24.20.0.
+pass on a skip. CI covers Windows x64 and Ubuntu x64 on Node 24.22.3.
 
 ## License
 
