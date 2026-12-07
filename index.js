@@ -238,14 +238,16 @@ export function apply(ctx, config) {
       )
     }
     const order = sectionOrder()
-    for (const sectionName of [`mcp:${serverName}`, `mcp:${serverName}:plugin`]) {
-      try {
-        state.disposers.push(ctx.systemPrompt.section({ name: sectionName, order, text, interpolate: false }))
-        state.instructionsRegistered = true
-        return
-      } catch (error) {
-        logger?.warn?.(`[dsh-basemind-plugin] prompt section ${sectionName} is unavailable: ${message(error)}`)
-      }
+    // DSH resolves same-name sections by "latest registration wins" and never rejects
+    // a duplicate name (alpha.4 system-prompt/src/index.ts:547-566, :704-714). Sharing
+    // `mcp:<server>` with the MCP client's own section would therefore silently drop
+    // one of the two, so this plugin always keeps its own suffixed name.
+    const sectionName = `mcp:${serverName}:plugin`
+    try {
+      state.disposers.push(ctx.systemPrompt.section({ name: sectionName, order, text, interpolate: false }))
+      state.instructionsRegistered = true
+    } catch (error) {
+      logger?.warn?.(`[dsh-basemind-plugin] prompt section ${sectionName} is unavailable: ${message(error)}`)
     }
   }
 
@@ -687,6 +689,31 @@ export function apply(ctx, config) {
   }
 
   /**
+   * Adopt an Agent that already existed when this instance started.
+   *
+   * DSH applies a Plugin Manager enable/disable live through HMR: the row is
+   * recomposed and a new instance runs `apply()` while sessions from before the
+   * toggle are still open. Those Agents were created earlier and never emit
+   * `agent/created` again, while `ensurePrimary()` deliberately returns without
+   * arming a retry when there is no candidate root (`discoveryRoot: 'agent'`).
+   * Without this the plugin would stay dormant until the next new session.
+   */
+  function adoptExistingAgents() {
+    const agents = ctx.get?.('agents')
+    if (agents === undefined || agents === null) return
+    let agent
+    try {
+      const listed = agents.list?.()
+      agent = agents.currentInitiator?.() ?? (Array.isArray(listed) ? listed[listed.length - 1] : undefined)
+    } catch (error) {
+      logger?.debug?.(`[dsh-basemind-plugin] could not read the existing Agents: ${message(error)}`)
+      return
+    }
+    if (agent === undefined || agent === null) return
+    void adoptAgentRoot(agent)
+  }
+
+  /**
    * Adopt the working directory of a newly created Agent as the preferred
    * discovery root. BaseMind refuses a root that is not a project, and the
    * deployment fallback directory is often exactly such a root.
@@ -1020,6 +1047,10 @@ export function apply(ctx, config) {
     } catch (error) {
       logger?.debug?.(`[dsh-basemind-plugin] configEditor injection is unavailable: ${message(error)}`)
     }
+    // A live recomposition (enabling this row in the Plugin Manager) starts a fresh
+    // instance while sessions are already running; those Agents never emit
+    // `agent/created` again, so adopt one now instead of staying dormant.
+    adoptExistingAgents()
     void startPrimary()
     return async () => {
       try {

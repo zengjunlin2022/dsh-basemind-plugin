@@ -22,7 +22,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 
 目前契約以 [package.json](./package.json) 為準：
 
-- Node.js `>=24.22.3`，Volta 固定 `24.22.3`。
+- Node.js `^24.22.3 || >=26.13.1`（鏡射 DSH 的 `engines.node`），Volta 固定 `24.22.3`。
 - DSH `>=0.2.3-alpha.4 <0.3.0-0`，透過 `engines.dsh` 宣告；不要使用 DSH 不讀取的 `dsh.compatibility`。
 - 純 JavaScript ESM、Node built-ins、零 runtime dependency，沒有 TypeScript 編譯或前端 build 步驟。沿用相鄰檔案風格，不為格式一致重寫整檔。
 - 官方線上文件可能比支援的 runtime 新；引入新 API 前確認最低支援版本，不能因最新文件存在就假定舊版可用。
@@ -122,6 +122,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - **所有變更先交使用者人工審查，由使用者手動 commit。Agent 不執行 `git commit`、`git commit --amend` 或 `git push`。**
 - 不執行 `npm run release`、`release:minor`、`release:major` 或預設會建立 commit/tag 的 `npm version`；這些現有腳本含提交／推送副作用，並非普通驗證命令。
 - 不自行 publish、推 tag 或觸發發布。[.github/workflows/release.yml](./.github/workflows/release.yml) 在版本 tag 推送後可發布 npm 及 GitHub Release；一般實施授權不包含發布授權。
+- `release.yml` 對版本含 `-` 的 prerelease 會發佈到 npm `next` 並把 GitHub Release 標為 pre-release；穩定版仍走 `latest`。**`latest` 不得被 prerelease 移動。**
 - 完成時簡報修改檔案、關鍵變化、實際驗證命令與結果、未驗證範圍及剩餘風險。不把局部自檢稱為獨立 Review，也不自動啟動 Review → Fix 循環。
 
 ## 8. 上游版本與本機執行檔

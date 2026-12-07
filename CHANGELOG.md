@@ -4,6 +4,42 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4-alpha.2] - 2026-12-07
+
+**Pre-release for DSH `0.2.3-alpha.4` only** (same `engines.dsh` range as `0.2.4-alpha.1`).
+
+### Fixed
+
+- **The instructions section no longer competes with a user's own MCP row.** DSH
+  `0.2.3-alpha.4` no longer rejects a duplicate prompt-section name: registration
+  appends, and assembly keeps the *latest* definition
+  (`system-prompt/src/index.ts:547-566`, `:704-714`). This plugin used to prefer
+  `mcp:<server>` and fall back to `mcp:<server>:plugin` only when the first name
+  threw — under alpha.4 that `try` never fails, so a user who still had an MCP row
+  named `basemind` silently lost one of the two instruction sections. The plugin now
+  always registers `mcp:<server>:plugin`, so both sections survive side by side.
+
+- **Enabling the plugin again no longer leaves it dormant.** DSH applies a Plugin
+  Manager enable/disable live by recomposing the row through HMR, while sessions
+  stay open. Those Agents were created earlier, so `agent/created` never fires
+  again, and `discoveryRoot: 'agent'` had nothing to start from: the reactivated
+  instance idled with no relay and no tools until the app was restarted. Activation
+  now adopts an Agent that already exists (`currentInitiator()`, else the last entry
+  of `agents.list()`).
+
+### Changed
+
+- `engines.node` now mirrors DSH exactly: `^24.22.3 || >=26.13.1`. The previous
+  `>=24.22.3` also admitted Node 25.x, which DSH itself refuses. Volta still pins
+  `24.22.3`.
+
+### Tests
+
+- The suite's `systemPrompt` double now models alpha.4 (append, latest wins) instead
+  of the old "reject duplicates" behaviour, so a regression in this area surfaces.
+  Added a case that pre-registers `mcp:basemind` — as DSH's MCP client does — and
+  asserts both it and the plugin's section stay registered.
+
 ## [0.2.4-alpha.1] - 2026-12-07
 
 **Pre-release for DSH `0.2.3-alpha.4` only.** This version raises `engines.dsh` to

@@ -118,6 +118,7 @@ function createFakeContext({
   failRoots = [],
   rejectRegistration = false,
   ensureDelayMs = 0,
+  agents = [],
 } = {}) {
   const tools = new Map()
   const commands = new Map()
@@ -157,9 +158,9 @@ function createFakeContext({
     },
     systemPrompt: {
       section(section) {
-        if (sections.some((existing) => existing.name === section.name)) {
-          throw new Error(`duplicate prompt section ${section.name}`)
-        }
+        // alpha.4 accepts a duplicate name and resolves the latest registration
+        // (system-prompt/src/index.ts:547-566, :704-714). Rejecting duplicates here
+        // would hide exactly the shadowing this suite has to catch.
         sections.push(section)
         return () => {
           const index = sections.indexOf(section)
@@ -220,6 +221,9 @@ function createFakeContext({
       if (key === 'mcpResources') return ctx.mcpResources
       if (key === 'commands') return ctx.commands
       if (key === 'skills') return ctx.skills
+      // A live recomposition starts the plugin with sessions already open; the
+      // plugin reads them through this service instead of waiting for an event.
+      if (key === 'agents') return { list: () => agents, currentInitiator: () => undefined }
       return undefined
     },
     /**
@@ -392,8 +396,8 @@ test('registers discovered tools, the instructions section and the resource prov
   await waitFor(() => ctx.tools.get('mcp__basemind__code') !== undefined, { label: 'tools to register' })
   assert.ok(ctx.tools.get('mcp__basemind__admin'))
 
-  const section = ctx.sections.find((entry) => entry.name === 'mcp:basemind')
-  assert.ok(section, 'the instructions section is registered')
+  const section = ctx.sections.find((entry) => entry.name === 'mcp:basemind:plugin')
+  assert.ok(section, 'the instructions section is registered under the plugin-suffixed name')
   assert.equal(section.order, 3_100)
   assert.equal(section.interpolate, false)
   assert.match(section.text, /FAKE BASEMIND INSTRUCTIONS/)
@@ -410,6 +414,47 @@ test('registers discovered tools, the instructions section and the resource prov
     { agent: { id: 'agent-1' }, signal: new AbortController().signal },
   )
   assert.match(read.contents[0].text, /fake:\/\/status/)
+})
+
+test('adopts an Agent that already exists instead of waiting for agent/created', async (t) => {
+  // A Plugin Manager enable recomposes the row while sessions are still open;
+  // those Agents were created earlier and never emit `agent/created` again.
+  const ctx = createFakeContext({ agents: [{ id: 'agent-existing' }] })
+  t.after(() => unload(ctx))
+  // `agent` mode has no root at all until one is adopted, which is exactly the
+  // state a live re-enable leaves behind.
+  apply(ctx, fakeSettings({ discoveryRoot: 'agent' }))
+
+  await waitFor(() => ctx.tools.get('mcp__basemind__admin') !== undefined, {
+    label: 'tools to register for the already-running Agent',
+  })
+  assert.ok(
+    ctx.sections.some((entry) => entry.name === 'mcp:basemind:plugin'),
+    'the prompt section is registered as well',
+  )
+})
+
+test('never shadows the MCP row instructions section of the same server name', async (t) => {
+  const ctx = createFakeContext()
+  t.after(() => unload(ctx))
+  // DSH's MCP client registers `mcp:<server>` for a row's own instructions
+  // (mcp-client/src/server-context.ts:36). alpha.4 keeps the latest registration,
+  // so the plugin must not compete for that exact name.
+  const rowSection = { name: 'mcp:basemind', order: 3_100, text: 'USER MCP ROW INSTRUCTIONS', interpolate: false }
+  ctx.systemPrompt.section(rowSection)
+
+  apply(ctx, fakeSettings())
+  await waitFor(() => ctx.sections.some((entry) => entry.name === 'mcp:basemind:plugin'), {
+    label: 'the plugin instructions section',
+  })
+
+  assert.ok(ctx.sections.includes(rowSection), 'the MCP row section survives')
+  assert.equal(rowSection.text, 'USER MCP ROW INSTRUCTIONS', 'the MCP row text is not overwritten')
+  assert.deepEqual(
+    ctx.sections.filter((entry) => String(entry.name).startsWith('mcp:basemind')).map((entry) => entry.name).sort(),
+    ['mcp:basemind', 'mcp:basemind:bootstrap', 'mcp:basemind:plugin'],
+    'the row section coexists with both of the plugin sections',
+  )
 })
 
 test('routes each call to the relay of the calling workspace directory', async (t) => {
