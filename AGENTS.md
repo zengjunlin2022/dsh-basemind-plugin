@@ -23,7 +23,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 目前契約以 [package.json](./package.json) 為準：
 
 - Node.js `^24.22.3 || >=26.13.1`（鏡射 DSH 的 `engines.node`），Volta 固定 `24.22.3`。
-- DSH `>=0.2.3-alpha.4 <0.3.0-0`，透過 `engines.dsh` 宣告；不要使用 DSH 不讀取的 `dsh.compatibility`。
+- DSH `>=0.3.0-rc.1 <0.4.0-0`，透過 `engines.dsh` 宣告；不要使用 DSH 不讀取的 `dsh.compatibility`。
 - 純 JavaScript ESM、Node built-ins、零 runtime dependency，沒有 TypeScript 編譯或前端 build 步驟。沿用相鄰檔案風格，不為格式一致重寫整檔。
 - 官方線上文件可能比支援的 runtime 新；引入新 API 前確認最低支援版本，不能因最新文件存在就假定舊版可用。
 - BaseMind 不設版本閘門，能力以執行中 server 的 discovery 為準；`initialize.serverInfo.version` 不保證是 BaseMind 版本，不可用作功能判斷。
@@ -105,7 +105,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 
 - 測試使用 Node built-in runner，fake server 位於 [fixtures/fake-mcp-server.mjs](./fixtures/fake-mcp-server.mjs)。新增行為或修復缺陷時，補上對應 targeted regression case。
 - [test/integration.test.mjs](./test/integration.test.mjs) 綁定 0.34.0 的 15 個 verb tools（agent tools 為選配），會啟動真實 BaseMind；找不到 `basemind`／`BASEMIND_BIN` 時會 skip，設 `BASEMIND_REQUIRE_INTEGRATION=1` 則改為 fail。`npm test` 成功不代表真實 integration 已執行，交付須列明 skip。
-- [test/integration-legacy.test.mjs](./test/integration-legacy.test.mjs) 用 `BASEMIND_BIN` 跑舊版回歸 smoke：只驗 handshake、動態 discovery、一個安全 read 與 per-root 路由，不硬編碼工具數量或 `mode` 清單。目前已在 Windows 以官方 0.33.0 asset 實跑通過；0.29.3–0.32 與 macOS／Linux 未實跑，需以 `BASEMIND_BIN` 或 `compat.yml`（`basemind_version` input）補證。
+- [test/integration-legacy.test.mjs](./test/integration-legacy.test.mjs) 用 `BASEMIND_BIN` 跑舊版回歸 smoke：只驗 handshake、動態 discovery、一個安全 read 與 per-root 路由，不硬編碼工具數量或 `mode` 清單。目前已在 Windows 以官方 0.33.0 asset 實跑通過，0.34.0 亦以 1/1 通過；0.29.3–0.32 與 macOS／Linux 未實跑，需以 `BASEMIND_BIN` 或 `compat.yml`（`basemind_version` input）補證。
 - 真實 0.34.0 的冷啟動索引是空的：daemon 會自行開始建索引，`index_status` 回 `indexing: true`（本 repo 實測約 30 s），期間讀取類工具回「index is empty」。integration 只輪詢 `index_status` 等待就緒，**不呼叫 `index_rescan {}`**（冷快取下會超過工具 timeout），也不自動改用使用者 daemon。
 - [fixtures/](./fixtures/) 的 `basemind-0.34.0-tools.json`／`basemind-0.34.0-instructions.txt` 是隔離採集的真實 `tools/list` 與 instructions，不得手寫或推測修改；0.29.3 fixture 保留作舊版回歸資產。
 - 真實 integration 將 `BASEMIND_DATA_HOME` 及 `BASEMIND_COMMS_DIR` 指向測試暫存區；保留兩者隔離與 cleanup，不改用使用者的預設 cache／daemon。
@@ -150,7 +150,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 ### 9.1 環境定位
 
 - DSH 運行時測試固定使用官方 Desktop Development 環境，根目錄 `D:\02_zengjunlin\DSH_TEST`；架構、隔離機制、升級與排錯見 `D:\02_zengjunlin\DSH_TEST\docs\README.md`。
-- 測試源碼在 `D:\02_zengjunlin\DSH_TEST\src\deepseek-harness`，tag `dsh-v0.2.3-alpha.4`（commit `da0d984253`）；上一個可用於回滾的 tag 是 `dsh-v0.2.2-rc.5`（commit `9c2670d3bc`）。
+- 測試源碼在 `D:\02_zengjunlin\DSH_TEST\src\deepseek-harness`，checkout tag `dsh-v0.3.0-rc.1`（commit `bb6cdc3826`），DSH package version `0.3.0-rc.1`；回滾 tag 為 `dsh-v0.2.3-alpha.4`（commit `da0d984253`）。
 - 正式 DSH Desktop（`C:\Users\sanny\.dsh`）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
 - 此絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他平台使用各自的等效隔離環境。
 

@@ -4,6 +4,61 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-14
+
+**Stable release, DSH `>=0.3.0-rc.1 <0.4.0-0` only.** Users still on a DSH `0.2.x`
+runtime must stay on `0.2.3`; this version will not install or load there.
+
+### Changed
+
+- **`engines.dsh` is now `>=0.3.0-rc.1 <0.4.0-0`.** The previous range
+  `>=0.2.3-alpha.4 <0.3.0-0` does not contain `0.3.0-rc.1` under SemVer: `0.3.0-0`
+  sorts *below* `0.3.0-rc.1`, because a numeric prerelease identifier has lower
+  precedence than an alphanumeric one. DSH's engine gate therefore refused to load
+  the plugin on a `0.3.0-rc.1` runtime. `engines.node` (`^24.22.3 || >=26.13.1`) and
+  `volta.node` (`24.22.3`) are unchanged.
+
+### Compatibility
+
+- Checked every DSH seam this plugin touches against the `dsh-v0.3.0-rc.1` source
+  (`bb6cdc3826`) rather than against release notes: 22 items (C1–C22), of which
+  **15 compatible, 6 not applicable, 1 needed a change** (C1 — this `engines.dsh`
+  declaration).
+- **No other code change was required**, and none was made. The `environment → host`
+  rename family (tools, working directory, sandbox, workspace-changes) is not used by
+  this plugin; `systemPrompt`'s `personaPrefix`/`personaSuffix` is not set; the
+  vendored Cordis is actually **`4.2.0`** — `4.0.0-rc.12` was an earlier upgrade, not
+  part of this delta — and only version strings changed in that range; the Client
+  loading contract (`__ModuleLoader__`, `dsh.client`, `slots`, `locale`) is unchanged.
+- Per-item verdicts with `path:line` evidence:
+  [`docs/2026-12-14-dsh-v0.3.0-rc.1-compat-report.md`](./docs/2026-12-14-dsh-v0.3.0-rc.1-compat-report.md).
+
+### Verification
+
+- `npm run verify` — exit 0: `syntax ok: 25 files`, `bundle manifest ok`, `pack
+  contents ok: 35 files`; tests 385 total, 384 pass, 0 fail, **1 skip**
+  (`integration-dashboard.test.mjs`, needs `BASEMIND_DASHBOARD_INTEGRATION=1`), 34.6 s.
+- Real BaseMind **0.34.0** integration (`BASEMIND_REQUIRE_INTEGRATION=1`) — exit 0,
+  **8/8 pass**, 27.9 s; the first cold-start index took about 14 s and did not hit a
+  timeout.
+- Legacy integration against the same 0.34.0 binary — **1/1 pass**.
+- Real Desktop, DSH `0.3.0-rc.1` + plugin `0.2.4` on Windows — **all 9 runtime checks
+  passed**: load and version reporting, real tool calls, exactly one plugin prompt
+  section, resources, workspace switching, disable → re-enable without restarting the
+  app, Dashboard with live data, the missing-executable error path, and clean
+  relay/daemon shutdown.
+- **Not verified**: BaseMind **0.29.3–0.32** — no such binary was available on this
+  machine, so the legacy suite only ran against 0.34.0 — and **macOS/Linux**
+  real-machine behaviour; CI covers unit tests and packing only.
+- Evidence: `D:\02_zengjunlin\DSH_TEST\evidence\2026-12-14-v0.3.0-rc.1\`
+  (`task5-verify-integration.md`, `task6-real-machine.md`, `t6-*` screenshots).
+
+### Client
+
+- **The Dashboard is unchanged.** Only its contract was re-checked against
+  `0.3.0-rc.1`: `webServer.register`/`WebRoute`, the `plugins.row.config` slot and the
+  client module loader all keep the same shape, so no Client code was touched.
+
 ## [0.2.4-alpha.2] - 2026-12-07
 
 **Pre-release for DSH `0.2.3-alpha.4` only** (same `engines.dsh` range as `0.2.4-alpha.1`).
