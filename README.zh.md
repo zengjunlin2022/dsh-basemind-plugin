@@ -26,7 +26,7 @@
 | 項目 | 需求 |
 | --- | --- |
 | Node.js | `^24.22.3 \|\| >=26.13.1`（Volta 固定 `24.22.3`） |
-| DeepSeek Harness | `>=0.3.0-rc.1 <0.4.0-0`（`engines.dsh`） |
+| DeepSeek Harness | `>=0.4.0-alpha.1 <0.5.0-0`（`engines.dsh`；只支援 DSH 0.4 系列，0.3.x 留在插件 `0.2.4`） |
 | BaseMind | **需另行安裝。** 任何版本都可接受；新的 SemVer **major** 需要一次人工確認。本倉庫測試以 **0.34.0** 為驗證基準（`lib/upstream.js` 只是出處記錄）。 |
 
 BaseMind 請依官方指引安裝：<https://basemind.ai/start/introduction/>
@@ -158,6 +158,26 @@ v0.2.2 相同。
 不消耗模型 token 的人類指令。它報告已選執行檔、來源與版本、已批准 major、
 MCP／CLI／Dashboard 狀態，以及修正不可用狀態所需要的動作。
 
+## 0.2.5-alpha.1（預發布）
+
+`0.2.5-alpha.1` 是**只支援 DSH 0.4.0-alpha.1** 的預發布：`engines.dsh` 為
+`>=0.4.0-alpha.1 <0.5.0-0`，不提供 0.3.x fallback。工作區目錄改由
+`workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 取得，
+不再讀取已移除的 `workspace.path`。
+
+- **DSH 0.3.x 使用者留在 `0.2.4`。** 此版本不在 0.3.x 安裝或載入。
+- **只發 GitHub pre-release。** 本次只發佈 GitHub pre-release（tarball 與
+  `SHA256SUMS.txt`），**不發佈到 npm**；npm `latest` 維持 `0.2.4`、`next` 維持
+  `0.2.4-alpha.2`。這不是 `0.2.5` 正式版。
+- 已驗證組合（Windows x64 真實 Desktop）：DSH `0.4.0-alpha.1`
+  （`dsh-v0.4.0-alpha.1`，commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`）、
+  BaseMind `0.34.0`、Node `24.22.3`。macOS、Linux 與 Windows ARM64 **未**在實機驗證。
+- 等官方 DSH 進入 `0.4.0` rc 系列後，才以同一基礎版本去除 prerelease 尾碼規劃
+  `0.2.5` 正式版。
+
+變更內容見 [`CHANGELOG.md`](./CHANGELOG.md)，逐項相容矩陣與驗證證據見
+[`docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md`](./docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)。
+
 ## 0.2.4（正式版）
 
 `0.2.4` 是**只支援 DSH 0.3.0 系列**的正式版本：`engines.dsh` 為
@@ -212,6 +232,10 @@ BASEMIND_BIN=/path/to/basemind BASEMIND_REQUIRE_INTEGRATION=1 \
 
 `BASEMIND_REQUIRE_INTEGRATION=1` 會把 skip 變成失敗，release gate 不能靠 skip 通過。
 CI 涵蓋 Windows x64 與 Ubuntu x64、Node 24.22.3。
+
+本機工作樹若含 ignored `DSH_TEST` checkout，請把 Node 的測試 discovery 限定在插件
+測試（`npm run verify -- "test/*.test.mjs"`），否則 `node --test` 也會掃入
+`DSH_TEST` 內已編譯的測試。
 
 ## 授權
 

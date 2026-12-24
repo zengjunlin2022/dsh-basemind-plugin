@@ -31,7 +31,7 @@ profile, and it has no separate client UI of its own.
 | Component | Requirement |
 | --- | --- |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (Volta pins `24.22.3`) |
-| DeepSeek Harness | `>=0.3.0-rc.1 <0.4.0-0` (`engines.dsh`) |
+| DeepSeek Harness | `>=0.4.0-alpha.1 <0.5.0-0` (`engines.dsh`; DSH 0.4 line only — stay on plugin `0.2.4` for 0.3.x) |
 | BaseMind | **Installed separately.** Any release is accepted; a new SemVer **major** needs one human confirmation. The repository's tests are verified against **0.34.0** (`lib/upstream.js`, provenance only). |
 
 Install BaseMind from its official instructions: <https://basemind.ai/start/introduction/>
@@ -181,6 +181,29 @@ A human command that consumes no model tokens. It reports the selected executabl
 its source and version, the approved major, the MCP/CLI/Dashboard state and the
 actions that would fix an unusable state.
 
+## 0.2.5-alpha.1 (pre-release)
+
+`0.2.5-alpha.1` is the pre-release that adds compatibility with **DSH 0.4.0-alpha.1**
+only: `engines.dsh` is `>=0.4.0-alpha.1 <0.5.0-0`, and there is no 0.3.x fallback.
+Workspace directories now come from
+`workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` instead
+of the removed `workspace.path`.
+
+- **DSH 0.3.x users stay on `0.2.4`.** This version does not install or load there.
+- **GitHub pre-release only.** This release is published as a GitHub pre-release
+  (tarball and `SHA256SUMS.txt`), **not to npm**; npm `latest` stays `0.2.4` and `next`
+  stays `0.2.4-alpha.2`. It is not the `0.2.5` stable release.
+- Verified combination (Windows x64 real Desktop): DSH `0.4.0-alpha.1`
+  (`dsh-v0.4.0-alpha.1`, commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`), BaseMind
+  `0.34.0`, Node `24.22.3`. macOS, Linux and Windows ARM64 were **not** verified on
+  real hardware.
+- The `0.2.5` stable release is planned after official DSH reaches the `0.4.0` rc line,
+  using the same base version without the prerelease suffix.
+
+See [`CHANGELOG.md`](./CHANGELOG.md) and the
+[`docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md`](./docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)
+for the compatibility matrix and verification evidence.
+
 ## 0.2.4 (stable)
 
 `0.2.4` is the stable release for the **DSH 0.3.0 line only**: `engines.dsh` is
@@ -242,6 +265,10 @@ BASEMIND_BIN=/path/to/basemind BASEMIND_REQUIRE_INTEGRATION=1 \
 
 `BASEMIND_REQUIRE_INTEGRATION=1` turns a skip into a failure, so a release gate cannot
 pass on a skip. CI covers Windows x64 and Ubuntu x64 on Node 24.22.3.
+
+On a working tree that contains the ignored `DSH_TEST` checkout, scope Node's test
+discovery to the plugin tests (`npm run verify -- "test/*.test.mjs"`), otherwise
+`node --test` also walks the built tests inside `DSH_TEST`.
 
 ## License
 

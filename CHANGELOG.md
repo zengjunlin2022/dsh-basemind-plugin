@@ -4,6 +4,89 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5-alpha.1] - 2026-12-24
+
+**Pre-release for DSH `>=0.4.0-alpha.1 <0.5.0-0` only.** Users still on a DSH `0.3.x`
+runtime stay on `0.2.4`; this version does not install or load there. It is published
+as a **GitHub pre-release only** (tarball plus `SHA256SUMS.txt`), **not to npm**; npm
+`latest` stays `0.2.4` and `next` stays `0.2.4-alpha.2`. This is not the `0.2.5` stable
+release; that waits until official DSH reaches the `0.4.0` rc line.
+
+### Changed
+
+- `version` is now `0.2.5-alpha.1`; `engines.dsh` is now
+  `>=0.4.0-alpha.1 <0.5.0-0` (previously `>=0.3.0-rc.1 <0.4.0-0`). `engines.node`
+  (`^24.22.3 || >=26.13.1`), `volta`, `files` and the bundle manifest are unchanged.
+  The SemVer gate was checked with DSH's semver 7.8.5 and
+  `{ includePrerelease: true }`: `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-rc.1`,
+  `0.4.0` and `0.4.1` are accepted; `0.3.0-rc.5`, `0.3.0`, `0.4.0-alpha.0`,
+  `0.5.0-alpha.1` and `0.5.0` are rejected (10/10 expected).
+
+### Compatibility
+
+- **Workspace API migration (DSH 0.4):** the Dashboard workspace provider no longer
+  reads the removed `workspace.path`; each directory comes from
+  `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`.
+  There is no 0.3 fallback and no version-string branch. Missing registry,
+  missing/throwing `environments.mainDirectory`, unknown environment ids and old
+  `path`-only records degrade to `{ source: 'error', items: [] }` without inventing
+  items; the existing `{ source: 'unavailable', items: [] }` case is preserved.
+  `test/dashboard-workspaces.test.mjs` was rewritten for the 0.4 doubles and grew to
+  10 passing cases.
+- Checked the DSH `0.4.0-alpha.1` upgrade guide (tag `dsh-v0.4.0-alpha.1`, commit
+  `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`); per-item verdicts and `path:line`
+  evidence are in the compatibility report. No third product incompatibility was
+  found: the remaining guide items are compatible or not applicable to this plugin.
+- The only product code changes are `lib/dashboard/workspaces.js`,
+  `test/dashboard-workspaces.test.mjs` and the two manifest fields above. No change
+  to `index.js`, `cordis.patch.yml`, dependencies, workflows or the Client bundle.
+
+### Verification
+
+- `node --test test/dashboard-workspaces.test.mjs` — 10 pass, 0 fail (TDD red run
+  recorded first with 8 failing cases).
+- `npm run check` — exit 0: `syntax ok: 25 files`, `bundle manifest ok`.
+- `npm run check:pack` — exit 0: `pack contents ok: 35 files`; no `docs/`, `test/`,
+  `scripts/` or `DSH_TEST` in the tarball listing.
+- `npm run verify` (bare) is not usable in this local working tree because the ignored
+  `DSH_TEST` checkout contains built `.js` tests and `scripts/*-test.mjs` that Node's
+  default test discovery picks up; the failed bare run is kept as evidence and no
+  product script was changed to hide it. The scoped equivalent
+  `npm run verify -- "test/*.test.mjs"` (same `check`, `check:pack`, test stages) with
+  `BASEMIND_REQUIRE_INTEGRATION=1`, `BASEMIND_DASHBOARD_INTEGRATION=1`,
+  `BASEMIND_BIN` set to the local `basemind.exe`, and an isolated preloaded
+  `BASEMIND_DASHBOARD_DATA_HOME` exited 0: **391 pass, 0 fail, 0 skip** (37.7 s),
+  including real BaseMind 0.34.0 integration, legacy integration and Dashboard
+  integration.
+- `DSH_TEST/scripts/verify-test.ps1` — 31 PASS, 0 FAIL on Windows x64 with the 0.4.0
+  checkout; probe reports `include:dsh-basemind` enabled+active and bundle
+  `0.2.5-alpha.1`.
+- Real Windows x64 Desktop (DSH `0.4.0-alpha.1`, plugin `0.2.5-alpha.1`, BaseMind
+  `0.34.0`): new Plugin Manager UI loads and runs the plugin with no compatibility
+  warnings; real model turns called `index_status`, `code_outline`, `code_grep` and
+  `cli` successfully (`isError:false`); the two prompt sections are present exactly
+  once with the expected sizes/order; the `basemind://status` resource, `basemind`
+  skill and `/basemind-status` command work. Dashboard Overview, Diagnostics,
+  Statistics and Scan load real data; a full scan of the small `vue3-demo` fixture
+  completed (15.7 s, scanned 6) and wrote history. The plugin can be disabled/re-enabled
+  live (relays drop to 0; existing sessions immediately regain tools) and survives a
+  restart. A temporary nonexistent `command` produced the documented unavailable
+  diagnostic, 0 relays and no Host crash; restoring the patch restored tool calls.
+- Test-environment-only deviation (ignored, not part of the npm package): the Windows
+  workspace/`DSH_TEST` tree inherits a Low mandatory integrity label, so Electron
+  processes launched from it cannot create DSH's `%TEMP%\dsh-subprocess-*` spill
+  directory. `DSH_TEST/scripts/_test-env.ps1` now points the test process tree's
+  `TEMP`/`TMP` at `DSH_TEST/temp`; no ACL, official source or formal profile was
+  changed.
+- **Not verified:** macOS, Linux and Windows ARM64 real Desktop; BaseMind versions
+  other than 0.34.0; npm publish (intentionally not performed).
+
+### Release
+
+- GitHub pre-release `v0.2.5-alpha.1` only, with tarball and `SHA256SUMS.txt`; npm
+  untouched. After official DSH enters `0.4.0` rc, `0.2.5` stable may be released by
+  removing the prerelease suffix per the repository version cadence rule.
+
 ## [0.2.4] - 2026-12-14
 
 **Stable release, DSH `>=0.3.0-rc.1 <0.4.0-0` only.** Users still on a DSH `0.2.x`

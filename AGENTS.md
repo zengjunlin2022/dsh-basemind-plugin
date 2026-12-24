@@ -23,7 +23,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 目前契約以 [package.json](./package.json) 為準：
 
 - Node.js `^24.22.3 || >=26.13.1`（鏡射 DSH 的 `engines.node`），Volta 固定 `24.22.3`。
-- DSH `>=0.3.0-rc.1 <0.4.0-0`，透過 `engines.dsh` 宣告；不要使用 DSH 不讀取的 `dsh.compatibility`。
+- DSH `>=0.4.0-alpha.1 <0.5.0-0`（只支援 0.4 系列；0.3.x 留在已發佈的 `0.2.4`），透過 `engines.dsh` 宣告；不要使用 DSH 不讀取的 `dsh.compatibility`。
 - 純 JavaScript ESM、Node built-ins、零 runtime dependency，沒有 TypeScript 編譯或前端 build 步驟。沿用相鄰檔案風格，不為格式一致重寫整檔。
 - 官方線上文件可能比支援的 runtime 新；引入新 API 前確認最低支援版本，不能因最新文件存在就假定舊版可用。
 - BaseMind 不設版本閘門，能力以執行中 server 的 discovery 為準；`initialize.serverInfo.version` 不保證是 BaseMind 版本，不可用作功能判斷。
@@ -103,6 +103,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 | 完整既有驗證入口 | `npm run verify`，依序執行 check、check:pack、test |
 | 僅修改文件 | 核對內容、連結、命令及 Git 變更範圍；無須強跑產品 build 或整套測試 |
 
+- 本機工作樹含 ignored `DSH_TEST` checkout 時，Node 的預設 test discovery 會掃入其中已編譯的測試與 `DSH_TEST/scripts/*-test.mjs`（例如 `smoke-test.mjs`），裸跑 `npm test`／`npm run verify` 會失敗並可能誤觸測試 Desktop；此時以 `node --test "test/*.test.mjs"` 或 `npm run verify -- "test/*.test.mjs"` 限定本 repo 的 `test/`，並在交付說明此偏差。不要在 CI 或沒有 `DSH_TEST` 的乾淨 checkout 套用此限制。
 - 測試使用 Node built-in runner，fake server 位於 [fixtures/fake-mcp-server.mjs](./fixtures/fake-mcp-server.mjs)。新增行為或修復缺陷時，補上對應 targeted regression case。
 - [test/integration.test.mjs](./test/integration.test.mjs) 綁定 0.34.0 的 15 個 verb tools（agent tools 為選配），會啟動真實 BaseMind；找不到 `basemind`／`BASEMIND_BIN` 時會 skip，設 `BASEMIND_REQUIRE_INTEGRATION=1` 則改為 fail。`npm test` 成功不代表真實 integration 已執行，交付須列明 skip。
 - [test/integration-legacy.test.mjs](./test/integration-legacy.test.mjs) 用 `BASEMIND_BIN` 跑舊版回歸 smoke：只驗 handshake、動態 discovery、一個安全 read 與 per-root 路由，不硬編碼工具數量或 `mode` 清單。目前已在 Windows 以官方 0.33.0 asset 實跑通過，0.34.0 亦以 1/1 通過；0.29.3–0.32 與 macOS／Linux 未實跑，需以 `BASEMIND_BIN` 或 `compat.yml`（`basemind_version` input）補證。
@@ -123,6 +124,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 不執行 `npm run release`、`release:minor`、`release:major` 或預設會建立 commit/tag 的 `npm version`；這些現有腳本含提交／推送副作用，並非普通驗證命令。
 - 不自行 publish、推 tag 或觸發發布。[.github/workflows/release.yml](./.github/workflows/release.yml) 在版本 tag 推送後可發布 npm 及 GitHub Release；一般實施授權不包含發布授權。
 - `release.yml` 對版本含 `-` 的 prerelease 會發佈到 npm `next` 並把 GitHub Release 標為 pre-release；穩定版仍走 `latest`。**`latest` 不得被 prerelease 移動。**
+- **跟進官方 DSH 的版本節奏。** 官方 DSH 為 `x.y.0-alpha.N` 時，插件跟進版本用下一個 patch 並加相同 `-alpha.N` 尾碼（例：DSH `0.4.0-alpha.1` → 插件 `0.2.5-alpha.1`）；官方 DSH 進入同版本 rc 後，再以同一基礎版本去除 prerelease 發佈正式版（例：`0.2.5`）。預發佈只能標為 prerelease 且不得移動 `latest`；每次公開發佈仍須使用者當次明確授權。
 - 完成時簡報修改檔案、關鍵變化、實際驗證命令與結果、未驗證範圍及剩餘風險。不把局部自檢稱為獨立 Review，也不自動啟動 Review → Fix 循環。
 
 ## 8. 上游版本與本機執行檔
@@ -150,7 +152,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 ### 9.1 環境定位
 
 - 本專案只使用 repo 根目錄下的 `DSH_TEST/`，**只供 `dsh-basemind-plugin` 使用**；不要共用 `D:\02_zengjunlin\DSH_TEST`、其他外掛或專案的測試環境，也不要把本環境的資料寫入正式 DSH。`DSH_TEST/` 已整體列入 `.gitignore`，不提交。
-- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.3.0-rc.5`（commit `42235f1263a2e7bd2e07617d27f498dcbb77a261`），DSH package version `0.3.0-rc.5`；Node `24.22.3`、pnpm `11.28.5`。
+- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.4.0-alpha.1`（commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`），DSH package version `0.4.0-alpha.1`，被測插件 `0.2.5-alpha.1`；Node `24.22.3`、pnpm `11.28.5`。已在 Windows x64 完成 Desktop 實機驗證；macOS／Linux／ARM64 未實機驗證。
 - 完整架構、首次建立、日常操作、相容性注意事項與排錯見 [docs/runbook.md](./docs/runbook.md)。絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他專案使用自己的等效隔離環境。
 - 正式 DSH Desktop（`C:\Users\sanny\.dsh`、已安裝的 Desktop）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
 
@@ -162,6 +164,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 本 repo 無 build 步驟，改完插件源碼先跑 `npm run check`，再執行 `restart-test.ps1` 載入新程式碼；不得假設 Hot Reload 存在。
 - 任何停止／重啟只允許針對本 `DSH_TEST` 擁有的程序；腳本以絕對路徑前綴證明歸屬並核對 PID 建立時間，不得按名稱批次終止，也不得動正式 DSH、其他專案環境或正式 BaseMind daemon。
 - `start-test.ps1` 只對這個測試實例設定 `ELECTRON_DISABLE_SANDBOX=1`：repo 工作區繼承的 Windows write-ACL 會讓 Chromium sandbox 無法啟動。不得為此手改 ACL／清除 Deny ACE，也不得把此設定帶到正式 Desktop。
+- repo 工作區與 `DSH_TEST` 也繼承 Windows 的 Low mandatory integrity label，從 `DSH_TEST` 啟動的 Electron 程序因此以 Low integrity 執行，無法寫入預設 Medium integrity 的 `%TEMP%`。`_test-env.ps1` 只把本測試進程樹的 `TEMP`／`TMP` 指到 `DSH_TEST\temp`，讓 `dsh-subprocess-*` 暫存目錄可建立；不改 ACL，也不把這個設定帶到正式 Desktop。
 
 ### 9.3 BaseMind 隔離規則
 
@@ -169,7 +172,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 兩者同時寫在測試 profile patch 的 `dsh-basemind` row `config.env`，`start-test.ps1` 也以進程環境設定一次；`lib/executable.js` 的 `scrubEnv` 只清 `DSH_*` 與敏感變數，`BASEMIND_*` 會傳給 relay 與其 daemon。
 - 測試 relay 直接使用 PATH 上既有的 `basemind`（目前 0.34.0），或啟動進程明確設定的 `BASEMIND_BIN`；插件不下載、不使用 managed cache，也不得讓測試寫入正式 data home。不要把舊環境的 managed binary／索引複製過來。
 - 測試 daemon 以帶測試 env 的 `basemind comms stop` 停止（`stop-test.ps1` 已封裝）；禁止 `--all`，禁止停正式 daemon。
-- 索引與記憶測試只用小型 repo（例如 `fixtures\vue3-demo`、`fixtures\java-demo`）；不要對真實業務項目全量掃描，也不要複製正式索引／記憶。
+- 索引與記憶測試只用小型 repo（本環境置於 ignored `DSH_TEST\workspaces\vue3-demo`、`DSH_TEST\workspaces\java-demo`）；不要對真實業務項目全量掃描，也不要複製正式索引／記憶。
 
 ### 9.4 管理命令（於 repo 根目錄執行）
 
