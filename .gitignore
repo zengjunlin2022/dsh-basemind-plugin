@@ -6,3 +6,6 @@ pack.json
 Thumbs.db
 .superpowers/
 benchmark/results/
+
+# Per-project DSH runtime test environment. Local only; never committed.
+/DSH_TEST/

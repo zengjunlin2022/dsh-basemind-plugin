@@ -145,43 +145,45 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 反向斷言必須存在：探索路徑零網路；舊 cache 存在時不被使用也不被寫入；顯式無效值不 fallback。
 - 真實整合測試以 `BASEMIND_BIN` 指向**外部**安裝的 binary，並隔離 `BASEMIND_DATA_HOME`／`BASEMIND_COMMS_DIR`。
 
-## 9. DSH Desktop 獨立開發測試環境
+## 9. DSH Desktop 專案內測試環境（DSH_TEST）
 
 ### 9.1 環境定位
 
-- DSH 運行時測試固定使用官方 Desktop Development 環境，根目錄 `D:\02_zengjunlin\DSH_TEST`；架構、隔離機制、升級與排錯見 `D:\02_zengjunlin\DSH_TEST\docs\README.md`。
-- 測試源碼在 `D:\02_zengjunlin\DSH_TEST\src\deepseek-harness`，checkout tag `dsh-v0.3.0-rc.1`（commit `bb6cdc3826`），DSH package version `0.3.0-rc.1`；回滾 tag 為 `dsh-v0.2.3-alpha.4`（commit `da0d984253`）。
-- 正式 DSH Desktop（`C:\Users\sanny\.dsh`）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
-- 此絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他平台使用各自的等效隔離環境。
+- 本專案只使用 repo 根目錄下的 `DSH_TEST/`，**只供 `dsh-basemind-plugin` 使用**；不要共用 `D:\02_zengjunlin\DSH_TEST`、其他外掛或專案的測試環境，也不要把本環境的資料寫入正式 DSH。`DSH_TEST/` 已整體列入 `.gitignore`，不提交。
+- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.3.0-rc.5`（commit `42235f1263a2e7bd2e07617d27f498dcbb77a261`），DSH package version `0.3.0-rc.5`；Node `24.22.3`、pnpm `11.28.5`。
+- 完整架構、首次建立、日常操作、相容性注意事項與排錯見 [docs/runbook.md](./docs/runbook.md)。絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他專案使用自己的等效隔離環境。
+- 正式 DSH Desktop（`C:\Users\sanny\.dsh`、已安裝的 Desktop）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
 
 ### 9.2 強制測試規則
 
-- 涉及 DSH runtime 的驗證（載入、工具註冊、MCP、Dashboard、Daemon、安裝、重載、兼容性）必須在測試環境進行；單元測試、型別檢查、lint、`npm run check` 可直接在本 repo 執行。
-- 跑 runtime 驗證前先 `status-test.ps1`；環境已存在必須復用，不得重複 clone 或重建。環境失效時最小修復，不得回退到正式 DSH 測試。
-- 插件以 `link:` 掛載到測試 profile；本 repo 無 build 步驟，改完源碼跑 `npm run check`，再 `restart-test.ps1` 即載入新代碼。不得假設 Hot Reload 存在。
-- 任何停止／重啟只允許針對測試實例；不得按名稱批次終止進程，也不得動正式 DSH 或正式 BaseMind daemon。
+- 涉及 DSH runtime 的驗證（載入、工具註冊、MCP、Dashboard、Daemon、安裝、重載、相容性）必須在本專案的 `DSH_TEST` 進行；單元測試、型別檢查、lint、`npm run check` 可直接在本 repo 執行。
+- 跑 runtime 驗證前先執行 `status-test.ps1`；環境已存在必須復用，不得重複 clone 或重建。環境失效時只做最小修復；不得回退到正式 DSH 或其他專案／外掛的測試環境。
+- 插件以 `link:` 掛載到 `DSH_TEST/desktop-home/profiles/desktop`，目標是本 repo 根目錄。此 profile 依賴只允許 `dsh-basemind-plugin`；不得安裝其他外掛（包括官方選配 bundle）。`install-plugin-test.ps1` 沒有任意 package/spec 參數，並會拒絕含其他依賴的 profile。
+- 本 repo 無 build 步驟，改完插件源碼先跑 `npm run check`，再執行 `restart-test.ps1` 載入新程式碼；不得假設 Hot Reload 存在。
+- 任何停止／重啟只允許針對本 `DSH_TEST` 擁有的程序；腳本以絕對路徑前綴證明歸屬並核對 PID 建立時間，不得按名稱批次終止，也不得動正式 DSH、其他專案環境或正式 BaseMind daemon。
+- `start-test.ps1` 只對這個測試實例設定 `ELECTRON_DISABLE_SANDBOX=1`：repo 工作區繼承的 Windows write-ACL 會讓 Chromium sandbox 無法啟動。不得為此手改 ACL／清除 Deny ACE，也不得把此設定帶到正式 Desktop。
 
-### 9.3 BaseMind 隔離規則（已實測）
+### 9.3 BaseMind 隔離規則
 
-- `BASEMIND_DATA_HOME=D:\02_zengjunlin\DSH_TEST\basemind\data`、`BASEMIND_COMMS_DIR=D:\02_zengjunlin\DSH_TEST\basemind\comms`。
-- 兩者寫在測試 profile patch 的 `dsh-basemind` row `config.env`，`start-test.ps1` 也以進程環境設定一次；`lib/executable.js` 的 `scrubEnv` 只清 `DSH_*` 與敏感變數，`BASEMIND_*` 會傳給 relay 與其 daemon。
-- 測試 relay 直接使用機器上已安裝的 BaseMind：以測試 profile 的 `dsh-basemind` row `config.command` 或 `BASEMIND_BIN` 指向外部 binary；插件不再下載、也不使用 managed cache，且不得讓測試寫入正式 data home。
+- `BASEMIND_DATA_HOME=DSH_TEST\basemind\data`、`BASEMIND_COMMS_DIR=DSH_TEST\basemind\comms`。
+- 兩者同時寫在測試 profile patch 的 `dsh-basemind` row `config.env`，`start-test.ps1` 也以進程環境設定一次；`lib/executable.js` 的 `scrubEnv` 只清 `DSH_*` 與敏感變數，`BASEMIND_*` 會傳給 relay 與其 daemon。
+- 測試 relay 直接使用 PATH 上既有的 `basemind`（目前 0.34.0），或啟動進程明確設定的 `BASEMIND_BIN`；插件不下載、不使用 managed cache，也不得讓測試寫入正式 data home。不要把舊環境的 managed binary／索引複製過來。
 - 測試 daemon 以帶測試 env 的 `basemind comms stop` 停止（`stop-test.ps1` 已封裝）；禁止 `--all`，禁止停正式 daemon。
-- 索引與記憶測試只用 `fixtures\vue3-demo`、`fixtures\java-demo` 等小型 repo；不要對真實業務項目全量掃描，也不要複製正式索引／記憶。
+- 索引與記憶測試只用小型 repo（例如 `fixtures\vue3-demo`、`fixtures\java-demo`）；不要對真實業務項目全量掃描，也不要複製正式索引／記憶。
 
-### 9.4 管理命令（已在 Windows 實測）
+### 9.4 管理命令（於 repo 根目錄執行）
 
 ```powershell
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\status-test.ps1          # TEST/FORMAL 狀態
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\start-test.ps1           # 啟動測試 Desktop（冪等）
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\restart-test.ps1         # 只重啟測試 Desktop
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\stop-test.ps1            # 只停測試 Desktop 與其 BaseMind
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\verify-test.ps1          # 隔離驗證，exit 0 = PASS
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\build-test.ps1           # 重建來源（必要時加 -Install）
-pwsh -File D:\02_zengjunlin\DSH_TEST\scripts\install-plugin-test.ps1  # 重新掛載本 repo（app 需先停止）
+pwsh -File DSH_TEST\scripts\status-test.ps1          # TEST/FORMAL 狀態
+pwsh -File DSH_TEST\scripts\start-test.ps1           # 啟動測試 Desktop（冪等）
+pwsh -File DSH_TEST\scripts\restart-test.ps1         # 只重啟測試 Desktop
+pwsh -File DSH_TEST\scripts\stop-test.ps1            # 只停測試 Desktop 與其 BaseMind
+pwsh -File DSH_TEST\scripts\verify-test.ps1          # 先 start；隔離＋插件 active 驗證，exit 0 = PASS
+pwsh -File DSH_TEST\scripts\build-test.ps1           # 重建來源（首次或切版加 -Install）
+pwsh -File DSH_TEST\scripts\install-plugin-test.ps1  # 重新掛載本 repo（app 需先停止）
 ```
 
-模型憑據只存在 `desktop-home\.credentials.yaml`（或啟動進程的環境變數）；不要把 key 寫入腳本、文檔或 repo。
+模型憑據只存在 `DSH_TEST\desktop-home\.credentials.yaml`（或啟動進程的環境變數）；不要把 key 寫入腳本、文檔或 repo，也不要複製正式憑據。
 
 ### 9.5 開發工作流
 
@@ -202,4 +204,3 @@ Review / 人工驗收
 ```
 
 不得自動把開發版插件發布或安裝到正式 DSH。
-
