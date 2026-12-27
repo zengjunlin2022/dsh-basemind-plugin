@@ -4,6 +4,68 @@ All notable changes to `dsh-basemind-plugin` are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-27
+
+**Stable release for DSH `>=0.4.0-alpha.1 <0.5.0-0` (the DSH 0.4 line).** Users on
+DSH 0.3.x stay on `0.2.4`; users on DSH 0.2.x stay on `0.2.3`. Published to npm under
+the `latest` dist-tag and as a stable GitHub Release.
+
+### Changed
+
+- `version` is now `0.2.5`; the prerelease suffix from `0.2.5-alpha.1` is removed.
+  `engines.dsh` remains `>=0.4.0-alpha.1 <0.5.0-0` (already accepts `0.4.0-rc.1`), and
+  `engines.node` remains `^24.22.3 || >=26.13.1`. There are no runtime code changes
+  relative to `0.2.5-alpha.1`; the workspace-environment migration and all public
+  behavior are unchanged.
+
+### Compatibility
+
+- The repository-local `DSH_TEST` was upgraded from `dsh-v0.4.0-alpha.1` to
+  `dsh-v0.4.0-rc.1` (commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`) and rebuilt.
+  Source/guide comparison found no product incompatibility: the services this plugin
+  uses remain compatible, and the removed or changed Agent, PTC, workspace-stop and
+  type-only surfaces are not used by this plugin.
+- The only tracked runtime-manifest change is the version string; README, CHANGELOG,
+  AGENTS, runbook and the rc.1 compatibility report were updated for the stable release.
+
+### Verification
+
+- `npm run verify -- "test/*.test.mjs"` on the final `0.2.5` tree with
+  `BASEMIND_REQUIRE_INTEGRATION=1`, `BASEMIND_DASHBOARD_INTEGRATION=1`,
+  `BASEMIND_BIN` pointing at the installed BaseMind 0.34.0, and the isolated
+  `BASEMIND_DASHBOARD_DATA_HOME`: exit 0 — `syntax ok: 25 files`,
+  `bundle manifest ok`, `pack contents ok: 35 files`, **391 tests / 391 pass / 0 fail
+  / 0 skip** (~32.9 s), including real BaseMind integration, legacy integration and
+  Dashboard integration.
+- `DSH_TEST/scripts/verify-test.ps1` on DSH `0.4.0-rc.1`: **31 passed, 0 failed**;
+  the official Plugin Manager RPC reports bundle `0.2.5` enabled with
+  `include:dsh-basemind` active.
+- Windows x64 real Desktop (DSH `0.4.0-rc.1` + plugin `0.2.5` + BaseMind `0.34.0`):
+  a real model turn called `mcp__basemind__index_status` successfully
+  (`isError:false`, `vue3-demo`, 3 files / 74 blobs); both BaseMind prompt sections
+  matched byte-for-byte once each in order; `/basemind-status` reported plugin `0.2.5`
+  with 19 MCP tools, CLI, Dashboard and skills registered; Dashboard diagnostics
+  reported plugin `0.2.5`, BaseMind `0.34.0`, doctor all ok; Overview, Scan,
+  Diagnostics and Statistics tabs all rendered real data; live disable removed the
+  plugin row, made Dashboard return 404 and cleaned up the test daemon, and live
+  re-enable restored active state and Dashboard access.
+- The broader rc.1 compatibility pass also exercised `code_outline` after live
+  re-enable, MCP resources (`basemind://status`), the `basemind` skill, multi-workspace
+  routing and a completed Dashboard full scan. Evidence is kept under ignored
+  `DSH_TEST/evidence/2026-12-27-v0.4.0-rc.1/` and
+  `DSH_TEST/evidence/2026-12-27-v0.2.5-release/`.
+- **Not verified on real hardware:** macOS, Linux, Windows ARM64; BaseMind versions
+  other than 0.34.0; non-Standard presets. CI covers Windows x64 and Ubuntu x64 unit
+  tests and packing, not Desktop runtime.
+
+### Release
+
+- Stable npm release `dsh-basemind-plugin@0.2.5` on `latest` and GitHub Release
+  `v0.2.5` (tarball plus `SHA256SUMS.txt`), produced by `.github/workflows/release.yml`.
+  The prior `0.2.5-alpha.1` GitHub-only prerelease and the npm `next` dist-tag are not
+  moved by this release. Full hashes and run links are recorded in the compatibility
+  report.
+
 ## [0.2.5-alpha.1] - 2026-12-24
 
 **Pre-release for DSH `>=0.4.0-alpha.1 <0.5.0-0` only.** Users still on a DSH `0.3.x`

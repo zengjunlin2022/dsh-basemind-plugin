@@ -152,7 +152,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 ### 9.1 環境定位
 
 - 本專案只使用 repo 根目錄下的 `DSH_TEST/`，**只供 `dsh-basemind-plugin` 使用**；不要共用 `D:\02_zengjunlin\DSH_TEST`、其他外掛或專案的測試環境，也不要把本環境的資料寫入正式 DSH。`DSH_TEST/` 已整體列入 `.gitignore`，不提交。
-- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.4.0-alpha.1`（commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`），DSH package version `0.4.0-alpha.1`，被測插件 `0.2.5-alpha.1`；Node `24.22.3`、pnpm `11.28.5`。已在 Windows x64 完成 Desktop 實機驗證；macOS／Linux／ARM64 未實機驗證。
+- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.4.0-rc.1`（commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`），DSH package version `0.4.0-rc.1`，被測插件 `0.2.5`；Node `24.22.3`、pnpm `11.28.5`。已在 Windows x64 完成 Desktop 實機驗證；macOS／Linux／ARM64 未實機驗證。
 - 完整架構、首次建立、日常操作、相容性注意事項與排錯見 [docs/runbook.md](./docs/runbook.md)。絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他專案使用自己的等效隔離環境。
 - 正式 DSH Desktop（`C:\Users\sanny\.dsh`、已安裝的 Desktop）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
 

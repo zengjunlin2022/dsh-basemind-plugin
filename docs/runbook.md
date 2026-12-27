@@ -2,15 +2,15 @@
 
 本文件說明 `dsh-basemind-plugin` 專案內隔離的 DSH Desktop Development 測試環境。它只供本專案使用，不是正式 Desktop，也不與 `D:\02_zengjunlin\DSH_TEST` 或其他外掛專案共用。
 
-- 建立與驗證日期：2026-12-24（Windows x64）
+- 建立與驗證日期：2026-12-24（Windows x64）；2026-12-27 升級至 rc.1 並完成 `0.2.5` 驗證
 - 環境根目錄：repo 根目錄下的 `DSH_TEST/`（整目錄在 `.gitignore`，不提交）
-- 目標 runtime：DeepSeek Harness `0.4.0-alpha.1`
-- 官方源碼 tag：`dsh-v0.4.0-alpha.1`
-- 官方源碼 commit：`e018ed8b99eca2bef24dcd5299146e4e9ab002c4`
+- 目標 runtime：DeepSeek Harness `0.4.0-rc.1`
+- 官方源碼 tag：`dsh-v0.4.0-rc.1`
+- 官方源碼 commit：`a27af8b2726eccfcbdbffc1c79b5100248bb81bc`
 - 官方源碼庫：`https://github.com/deepseek-ai/deepseek-harness`
-- 被測插件：repo 根目錄的 `dsh-basemind-plugin@0.2.5-alpha.1`（`link:` 掛載）
+- 被測插件：repo 根目錄的 `dsh-basemind-plugin@0.2.5`（`link:` 掛載）
 - 工具鏈：Node `24.22.3`、pnpm `11.28.5`、Electron `44.11.5`、BaseMind `0.34.0`（PATH）
-- 證據目錄：`DSH_TEST/evidence/2026-12-24-v0.4.0-alpha.1/`（ignored，不提交）
+- 證據目錄：`DSH_TEST/evidence/2026-12-27-v0.2.5-release/`（目前版本）與 `DSH_TEST/evidence/2026-12-27-v0.4.0-rc.1/`（完整 rc.1 相容回歸）；皆 ignored，不提交
 
 ## 1. 目的與所有權邊界
 
@@ -27,7 +27,7 @@
 ├─ AGENTS.md                                測試規則（納入版本控制）
 ├─ docs/runbook.md                          本文件（納入版本控制）
 └─ DSH_TEST/                                git ignored，全部不提交
-   ├─ src/deepseek-harness/                 0.4.0-alpha.1 官方 checkout + node_modules + build 產物
+   ├─ src/deepseek-harness/                 0.4.0-rc.1 官方 checkout + node_modules + build 產物
    ├─ desktop-home/                         DSH_HOME（profiles/desktop、sessions、cache…）
    ├─ electron-data/                        Electron userData（Chromium 狀態、desktop settings）
    ├─ basemind/data/                        BASEMIND_DATA_HOME（BaseMind index/cache）
@@ -78,7 +78,7 @@ pwsh -File DSH_TEST\scripts\stop-test.ps1
 - `start-test.ps1` 只設定自己的 PowerShell 行程環境後，以官方 `pnpm run start:desktop`（`tsx scripts/dev.ts --skip-build`）啟動測試 Desktop；它不會自動 rebuild。
 - DSH 0.4 的開發啟動會先由 `preparePrimaryRuntime()` 準備 Python runtime／venv，可能耗時數十秒到逾一分鐘；`start-test.ps1` 只等待 renderer 頁面出現，不代表 Host 已可服務。請等 `DSH_TEST\logs\desktop-dev.out.log` 出現新的 `dsh web:` 行（或 probe 成功）再呼叫 Host RPC。
 - `stop-test.ps1` 先要求 Electron 視窗正常關閉；逾時才逐一核對路徑與 PID 建立時間後終止。正式 Desktop 與其他專案的 `DSH_TEST` 不在處理範圍。
-- `verify-test.ps1` 會實際呼叫測試 Host 的官方 `pluginManager/listPlugins` RPC，要求 `include:dsh-basemind` 為 `enabled=true`、`fiberPhase=active`；`probe-plugin.mjs` 另外輸出 bundle 版本（本輪為 `0.2.5-alpha.1`）。
+- `verify-test.ps1` 會實際呼叫測試 Host 的官方 `pluginManager/listPlugins` RPC，要求 `include:dsh-basemind` 為 `enabled=true`、`fiberPhase=active`；`probe-plugin.mjs` 另外輸出 bundle 版本（本輪為 `0.2.5`）。
 
 ### 修改插件後
 
@@ -145,10 +145,10 @@ $root = (Get-Location).Path
 $testRoot = Join-Path $root 'DSH_TEST'
 New-Item -ItemType Directory -Force -Path "$testRoot\src","$testRoot\tools\pnpm" | Out-Null
 
-git clone --depth 1 --branch dsh-v0.4.0-alpha.1 --single-branch `
+git clone --depth 1 --branch dsh-v0.4.0-rc.1 --single-branch `
   https://github.com/deepseek-ai/deepseek-harness.git "$testRoot\src\deepseek-harness"
 git -C "$testRoot\src\deepseek-harness" rev-parse HEAD
-# 必須是 e018ed8b99eca2bef24d5299146e4e9ab002c4
+# 必須是 a27af8b2726eccfcbdbffc1c79b5100248bb81bc
 
 npm install --prefix "$testRoot\tools\pnpm" --no-save --no-audit --no-fund pnpm@11.28.5
 $pnpm = "$testRoot\tools\pnpm\node_modules\pnpm\bin\pnpm.cjs"
@@ -157,13 +157,14 @@ $env:ELECTRON_RUN_AS_NODE = $null
 Push-Location "$testRoot\src\deepseek-harness"
 try {
   & node $pnpm install --frozen-lockfile --reporter=append-only
+  $env:DSH_SKIP_CUA_HELPER_BUILD = '1'   # optional CUA helper; not needed for plugin Host tests
   & node $pnpm run build:artifacts
   & node $pnpm --filter @deepseek-ai/dsh-desktop run build
 } finally { Pop-Location }
 ```
 
-- 本輪於既有 checkout 就地升級取得官方 tag `dsh-v0.4.0-alpha.1` 後，以 `pwsh -File DSH_TEST\scripts\build-test.ps1 -Install` 建置成功（log：`DSH_TEST\logs\build-20261224-125904.log`，exit 0）。三個必要產物 `apps/desktop/lib/main.js`、`apps/desktop-host/lib/index.js`、`apps/cli/lib/bin.js` 均存在（尺寸與 hash 見 evidence `task2-build-artifacts.txt`）。
-- 官方 `build:artifacts` 仍提示 `.NET SDK` 未安裝而跳過 CUA animator（Computer Use 視覺功能）；此環境只用於本插件 Host 測試，不影響插件載入。
+- 2026-12-27 於既有 checkout 就地下載並 checkout 官方 tag `dsh-v0.4.0-rc.1`（commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`）。`build-test.ps1 -Install` 完成相依安裝；第一次 `build:artifacts` 僅選配 Windows CUA helper 的 `dotnet publish` 失敗，其餘 Host／Client／Desktop／Web gates 通過。以行程內 `$env:DSH_SKIP_CUA_HELPER_BUILD='1'` 重跑 `pwsh -File DSH_TEST\scripts\build-test.ps1` 後 exit 0（log：`DSH_TEST\logs\build-20261227-090731.log`），三個必要產物 `apps/desktop/lib/main.js`、`apps/desktop-host/lib/index.js`、`apps/cli/lib/bin.js` 均存在。
+- 本環境只用於本插件 Host 測試；選配 CUA 原生 helper 未建置不影響插件載入與本輪驗證；正式 Desktop 未被改動。
 - 測試 profile 與 `_test-env.ps1` 已存在時直接沿用；若第一次重建，仍依下方流程建立 profile 並以本 repo 為唯一相依套件。
 
 ```powershell
@@ -203,7 +204,7 @@ finally { Pop-Location }
 
 日常仍建議使用腳本；手動啟動不會有 `status/stop` 的歸屬檢查與清理。
 
-## 6. 升級備份與回滾（2026-12-24）
+## 6. 升級備份與回滾（歷史：2026-12-24；最新切版見 6.4）
 
 ### 6.1 升級前備份
 
@@ -225,26 +226,29 @@ finally { Pop-Location }
 - `DSH_TEST\archive\task5-error-command-20261224-135511\cordis.patch.yml`（SHA256 `7928906D1630E41E7870088AF35469A47245A2F45E92C574FCADBAD3E2F4ABF2`）。
 - 測試時只在測試 profile 的 `dsh-basemind` row 暫加無效 `command`；驗證後已還原，檔案 hash 與備份一致。
 
+### 6.4 2026-12-27 由 `0.4.0-alpha.1` 升級至 `0.4.0-rc.1`
+
+- 延用既有 `DSH_TEST`，未重建環境、未複製 credentials；storage schema 未因本次切版再遷移（測試 profile 已是 0.4 工作區 v3 格式）。
+- 回滾最小程序：`stop-test.ps1` → `git -C DSH_TEST\src\deepseek-harness checkout --detach dsh-v0.4.0-alpha.1`（`e018ed8b99eca2bef24d5299146e4e9ab002c4`）→ ignored `_test-env.ps1`／`verify-test.ps1` pins 改回 alpha.1 → `build-test.ps1 -Install` → `start-test.ps1`／`verify-test.ps1`。不要複製 credentials 或正式環境資料。
+
 ## 7. 驗證與已知限制
 
-### 7.1 本輪實際驗證結果（2026-12-24）
+### 7.1 本輪實際驗證結果（2026-12-27，DSH rc.1 / plugin 0.2.5）
 
-- **Repo 檢查**：`npm run check` exit 0（`syntax ok: 25 files`、`bundle manifest ok`）；`npm run check:pack` exit 0（`pack contents ok: 35 files`，無 `docs/`、`test/`、`scripts/`、`DSH_TEST`、credentials）。
-- **DSH_TEST 更新後隔離驗證**：`verify-test.ps1` exit 0，**31 passed, 0 failed**；checkout version `0.4.0-alpha.1`、tag `dsh-v0.4.0-alpha.1`、commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`；`include:dsh-basemind` enabled=true、fiberPhase=active；probe bundle 版本 `0.2.5-alpha.1`。
-- **完整測試**：因本機存在 ignored `DSH_TEST` checkout，Node 預設 test discovery 會掃入 `DSH_TEST` 內已編譯測試與 `scripts/*-test.mjs`，裸跑 `npm test`／`npm run verify` 會失敗（證據 `task3-verify.txt`）；改以 scope 後的等價命令 `npm run verify -- "test/*.test.mjs"`，並設 `BASEMIND_REQUIRE_INTEGRATION=1`、`BASEMIND_DASHBOARD_INTEGRATION=1`、`BASEMIND_BIN` 指向本機 `basemind.exe`、`BASEMIND_DASHBOARD_DATA_HOME=DSH_TEST\basemind\dashboard-gate-data`（已預載 0.34.0 grammars）後 exit 0：**391 pass, 0 fail, 0 skip**（37.7 s）。涵蓋 unit、真實 BaseMind 0.34.0 integration、legacy integration 與 Dashboard integration；`pack.json` 已清除。
-- **真機（Windows x64）**：DSH `0.4.0-alpha.1` + 插件 `0.2.5-alpha.1` + BaseMind `0.34.0`。Plugin Manager 新 UI 顯示版本/運行中；經官方 Plugin Manager 進入 `插件 → BaseMind（工作區感知） → 配置 BaseMind（工作區感知）` 開啟 Dashboard（新 UI 的 row config entry 實測有效）。真實模型回合成功呼叫 `mcp__basemind__index_status`、`mcp__basemind__code_outline`、`mcp__basemind__code_grep` 與 `mcp__basemind__cli`，全部 `isError:false`；`mcp:basemind:plugin`（2623 bytes，對應 fixture instructions）與 `mcp:basemind:bootstrap`（1155 bytes，對應 `bootstrapText`）各一份且順序正確；`basemind://status` resource 可讀；`basemind` skill 可由 `skill` 工具載入；官方 `commands/execute` 執行 `/basemind-status` 成功（19 tools registered）。多工作區 `vue3-demo`／`java-demo` 工具 root 各自正確，relay pool 同時保有各自 root；把 `vue3-demo` 的 default environment 加入第二目錄 `java-demo` 後，Dashboard 與新 session 仍以主目錄 `vue3-demo` 為準。
-- **Dashboard 完整功能**：Overview、Diagnostics、Statistics、Scan 四頁實際載入真實資料；Diagnostics 顯示 plugin `0.2.5-alpha.1`、BaseMind `0.34.0 (path)`、3 relay（當時）；Scan 由 UI 確認全量掃描 `vue3-demo`，完成時間 15.7 s、scanned 6、history 寫入 `DSH_TEST\desktop-home\cache\dsh-basemind-plugin\dashboard\dashboard-history.json`。
-- **錯誤路徑**：只在測試 profile 暫設不存在 `command` 重啟後，Host 仍可用、plugin row active；Dashboard Diagnostics 顯示 binary 暫不可用、可定位原因（命令 not an executable file）、`MCP Relay 0 relay`、Dashboard 路由在 plugin 停用時回 404。還原設定重啟後 binary ready 且真實工具呼叫成功。
-- **生命週期**：Plugin Manager 停用插件 → `verify probe` enabled=false、Dashboard 404、測試 relay 0、測試 BaseMind daemon 已退出；不重啟 App 再啟用 → active、既有 session 立即可呼叫工具；重啟 App 後再呼叫仍成功。
-- **清理與隔離**：最終 `stop-test.ps1` 後 `status-test.ps1` 顯示 `TEST procs: 0 total, 0 electron`、`TEST: no daemon`、renderer port closed；`stop-test` 日誌確認保護正式 BaseMind daemon pid `22788`，正式 daemon PID 與 Task 0 相同；所有本輪 BaseMind 資料只寫入 `DSH_TEST\basemind\data`／`comms`。正式 Desktop app process 數在整個人工操作期間自然波動（Task 0 19、最終 20–22），無任何測試擁有程序殘留；未修改正式 DSH、正式 profile 或正式 BaseMind。
-- **實機證據**（全部在 ignored `DSH_TEST\evidence\2026-12-24-v0.4.0-alpha.1/`）：`task4-02-index-status.json`、`task4-02b-code-outline.json`、`task4-02c-code-grep.json`、`task4-02d-cli.json`、`task4-03-prompt-sections.json`、`task4-03b-resources.json`、`task4-03c-skill.json`、`task4-03d-command.json`、`task4-04-java-tools.json`、`task5-01-overview-vue3-demo.png`、`task5-02-diagnostics.png`、`task5-03-statistics.png`、`task5-04-scan-completed.png`、`task5-05-multidir-dashboard.png`、`task5-06-error-dashboard.png`、`task5-07-*`、`task5-08-*` 等。
+- **測試環境切版**：repo 內 ignored `DSH_TEST/src/deepseek-harness` 由 `dsh-v0.4.0-alpha.1` 就地升級至 `dsh-v0.4.0-rc.1`（commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`）；ignored `_test-env.ps1`／`verify-test.ps1` 的 pinned version/tag/commit 同步更新，測試 profile 仍只以 `link:` 掛本 repo。
+- **rc.1 建置**：`build-test.ps1 -Install` 先完成相依安裝；第一次 `build:artifacts` 只有與插件無關的選配 Windows CUA helper 在 `dotnet publish` 失敗（其餘 8 個 gate 通過）。依上節最小處理，以測試專用 `DSH_SKIP_CUA_HELPER_BUILD=1` 重跑 `build-test.ps1`，Host、Client、Desktop 與 Web gates 全通過（log：`DSH_TEST\logs\build-20261227-090731.log`，exit 0），三個 launch artifacts 均在。此跳過不影響本插件的 Host-only runtime 驗證。
+- **Repo 完整驗證（最終 `0.2.5` 樹）**：`npm run verify -- "test/*.test.mjs"`（環境：`BASEMIND_REQUIRE_INTEGRATION=1`、`BASEMIND_DASHBOARD_INTEGRATION=1`、`BASEMIND_BIN` 指本機 BaseMind 0.34.0、`BASEMIND_DASHBOARD_DATA_HOME=DSH_TEST\basemind\dashboard-gate-data`）exit 0：`syntax ok: 25 files`、`bundle manifest ok`、`pack contents ok: 35 files`；**391 tests / 391 pass / 0 fail / 0 skip**（約 32.9 s），包含真實 BaseMind integration、legacy integration 與 Dashboard integration。`pack.json` 為 ignored 產物，未入版控。
+- **DSH_TEST 隔離與載入驗證（最終 `0.2.5`）**：`status-test.ps1` 顯示 checkout `0.4.0-rc.1`／commit `a27af8b272`、正式與測試環境隔離；`verify-test.ps1` exit 0，**31 passed, 0 failed**；官方 Plugin Manager RPC 顯示 bundle `0.2.5` installed/enabled、`include:dsh-basemind` enabled=true、fiberPhase=active，`listVersionExemptions` 無警告，啟動日誌無插件被拒載。
+- **rc.1 真機完整相容回歸（插件 runtime 與最終 `0.2.5` 相同，當時掛載 `0.2.5-alpha.1`）**：Windows x64 真實 Desktop + BaseMind 0.34.0。真實模型回合成功呼叫 `mcp__basemind__index_status`、`mcp__basemind__code_outline`、`list_mcp_resources`／`read_mcp_resource`（`basemind://status`）與 `skill`（`basemind`），工具結果皆 `isError:false`；System prompt 的 BaseMind instructions（2623 bytes）與 bootstrap（1155 bytes）各精確出現一次且順序正確；`/basemind-status` 成功回報 19 個 MCP 工具、CLI、Dashboard、skills 均啟用；`vue3-demo` 與 `java-demo` 各自路由到正確 root（relay 2 個、不混用）。Dashboard Overview／Scan／Diagnostics／Statistics 四頁皆載入真實資料，全量掃描 `vue3-demo` completed 且寫入 history；Plugin Manager UI 顯示版本與運行中。停用插件後 row 移除、Dashboard 404、relay 與測試 daemon 清理；不重啟 App 即時再啟用後恢復 active、Dashboard 200、既有 session 可再次成功呼叫 `code_outline`。證據：`DSH_TEST/evidence/2026-12-27-v0.4.0-rc.1/`（ignored）。
+- **最終 `0.2.5` 真機複驗**：在 rc.1 Desktop 重新載入最終版本；probe／UI 顯示 `0.2.5` 運行中；新 `vue3-demo` session 的真實模型回合呼叫 `mcp__basemind__index_status` 成功（`isError:false`，3 檔案／74 blobs）；prompt 兩段仍精確匹配；`/basemind-status` 回報 plugin `0.2.5`、19 個 MCP 工具、CLI、Dashboard、skills；Dashboard Diagnostics API 顯示 plugin `0.2.5`、BaseMind `0.34.0`、doctor 全 ok、relay 2 個；UI 四個頁籤可用且 Diagnostics 顯示 `0.2.5`；UI 停用／即時再啟用生命週期再次通過。證據：`DSH_TEST/evidence/2026-12-27-v0.2.5-release/`（ignored）。
+- **清理與隔離**：最終 `stop-test.ps1` 成功，測試 Desktop 與測試 BaseMind daemon 全數停止、無測試擁有程序殘留；正式 Desktop profile、正式配置與正式 BaseMind daemon 未被修改或停止。所有 BaseMind 寫入僅在 `DSH_TEST\basemind\data`／`comms`。
+- **限制**：macOS、Linux、Windows ARM64 無實機；BaseMind 只實測 `0.34.0`；非 Standard preset 未實跑；測試環境跳過選配 CUA helper 建置。CI 另涵蓋 Windows x64 與 Ubuntu x64 的單元測試／打包，不等於 Desktop 實機。
 
 ### 7.2 未驗證／限制
 
 - 只有 **Windows x64** 實機；macOS、Linux、Windows ARM64 未實機驗證。CI 涵蓋 Windows 與 Ubuntu 的 unit tests／打包，不等於 Desktop 真機。
 - BaseMind 只實測 `0.34.0`；其他版本未實跑。`mcp__basemind__cli` 是插件自帶的唯讀 CLI adapter，不是 BaseMind 0.34.0 `tools/list` 的原始項目（原始清單為 15 verb + 3 agent tools）。
-- 本輪**沒有**發佈 npm，也未移動 npm `latest`／`next`；`v0.2.5-alpha.1` 只發 GitHub pre-release tarball + SHA256SUMS（發佈記錄見相容報告）。
-- `0.2.5` 正式版要等官方 DSH 進入 `0.4.0` rc 系列後，再依 `AGENTS.md` 版本節奏發佈。
+- 本輪已授權並發佈 `0.2.5` 正式版至 npm `latest` 與 GitHub stable Release；實際 workflow run、tarball checksum、registry 驗證與安裝複驗回填於 [`docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md`](./2026-12-27-dsh-v0.4.0-rc.1-compat-report.md) 的發佈記錄。
 - 本機工作樹若存在 ignored `DSH_TEST`，驗證請使用 `npm run verify -- "test/*.test.mjs"`；乾淨 checkout／CI 仍用一般命令。
 
 ## 8. 故障排查
@@ -268,6 +272,7 @@ finally { Pop-Location }
 ## 9. 相關文件
 
 - [AGENTS.md](../AGENTS.md)：本專案的 Agent 測試規則（第 9 節）
-- [docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md](./2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)：本輪相容矩陣、真機與發佈記錄
+- [docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md](./2026-12-27-dsh-v0.4.0-rc.1-compat-report.md)：本輪 rc.1 相容矩陣、`0.2.5` 真機驗證與發佈記錄
+- [docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md](./2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)：前一版 alpha.1 升級與預發佈歷史證據
 - [docs/2026-12-24-dsh-v0.3.0-rc.5-compat-report.md](./2026-12-24-dsh-v0.3.0-rc.5-compat-report.md)：前一版歷史證據
 - [package.json](../package.json)：`engines.dsh`、`engines.node` 與本插件版本

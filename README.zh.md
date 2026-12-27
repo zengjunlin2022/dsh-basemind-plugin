@@ -158,25 +158,24 @@ v0.2.2 相同。
 不消耗模型 token 的人類指令。它報告已選執行檔、來源與版本、已批准 major、
 MCP／CLI／Dashboard 狀態，以及修正不可用狀態所需要的動作。
 
-## 0.2.5-alpha.1（預發布）
+## 0.2.5（正式版）
 
-`0.2.5-alpha.1` 是**只支援 DSH 0.4.0-alpha.1** 的預發布：`engines.dsh` 為
-`>=0.4.0-alpha.1 <0.5.0-0`，不提供 0.3.x fallback。工作區目錄改由
-`workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 取得，
-不再讀取已移除的 `workspace.path`。
+`0.2.5` 是 **DSH 0.4 系列**的正式版本：`engines.dsh` 為
+`>=0.4.0-alpha.1 <0.5.0-0`，`engines.node` 為 `^24.22.3 || >=26.13.1`，發佈在 npm
+`latest` dist-tag 與 GitHub 正式 Release。**DSH 0.3.x 使用者留在 `0.2.4`；DSH 0.2.x
+留在 `0.2.3`**：此版本不在舊版 runtime 安裝或載入。
 
-- **DSH 0.3.x 使用者留在 `0.2.4`。** 此版本不在 0.3.x 安裝或載入。
-- **只發 GitHub pre-release。** 本次只發佈 GitHub pre-release（tarball 與
-  `SHA256SUMS.txt`），**不發佈到 npm**；npm `latest` 維持 `0.2.4`、`next` 維持
-  `0.2.4-alpha.2`。這不是 `0.2.5` 正式版。
-- 已驗證組合（Windows x64 真實 Desktop）：DSH `0.4.0-alpha.1`
-  （`dsh-v0.4.0-alpha.1`，commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`）、
-  BaseMind `0.34.0`、Node `24.22.3`。macOS、Linux 與 Windows ARM64 **未**在實機驗證。
-- 等官方 DSH 進入 `0.4.0` rc 系列後，才以同一基礎版本去除 prerelease 尾碼規劃
-  `0.2.5` 正式版。
+- 工作區目錄改由 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`
+  取得，不再讀取已移除的 `workspace.path`。
+- 本版與 `0.2.5-alpha.1` 的 runtime 程式相同，只移除預發布尾碼；已把測試環境升級至官方
+  DSH `0.4.0-rc.1` 並重新通過完整 repo 與 Windows x64 真實 Desktop 驗證。
+- 已驗證組合（Windows x64 真實 Desktop）：DSH `0.4.0-rc.1`
+  （`dsh-v0.4.0-rc.1`，commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`）、BaseMind
+  `0.34.0`、Node `24.22.3`。macOS、Linux 與 Windows ARM64 **未**在實機驗證；CI 涵蓋
+  Windows x64 與 Ubuntu x64 的單元測試及打包，不等於 Desktop 實機。
 
-變更內容見 [`CHANGELOG.md`](./CHANGELOG.md)，逐項相容矩陣與驗證證據見
-[`docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md`](./docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)。
+變更內容見 [`CHANGELOG.md`](./CHANGELOG.md)，rc.1 相容矩陣、完整驗證與發佈記錄見
+[`docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md`](./docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md)。
 
 ## 0.2.4（正式版）
 

@@ -181,28 +181,29 @@ A human command that consumes no model tokens. It reports the selected executabl
 its source and version, the approved major, the MCP/CLI/Dashboard state and the
 actions that would fix an unusable state.
 
-## 0.2.5-alpha.1 (pre-release)
+## 0.2.5 (stable)
 
-`0.2.5-alpha.1` is the pre-release that adds compatibility with **DSH 0.4.0-alpha.1**
-only: `engines.dsh` is `>=0.4.0-alpha.1 <0.5.0-0`, and there is no 0.3.x fallback.
-Workspace directories now come from
-`workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` instead
-of the removed `workspace.path`.
+`0.2.5` is the stable release for the **DSH 0.4 line**: `engines.dsh` is
+`>=0.4.0-alpha.1 <0.5.0-0`, `engines.node` is `^24.22.3 || >=26.13.1`, and it is
+published under the npm `latest` dist-tag and as a stable GitHub Release. **DSH 0.3.x
+users stay on `0.2.4`; DSH 0.2.x users stay on `0.2.3`** — this version does not
+install or load on those older runtimes.
 
-- **DSH 0.3.x users stay on `0.2.4`.** This version does not install or load there.
-- **GitHub pre-release only.** This release is published as a GitHub pre-release
-  (tarball and `SHA256SUMS.txt`), **not to npm**; npm `latest` stays `0.2.4` and `next`
-  stays `0.2.4-alpha.2`. It is not the `0.2.5` stable release.
-- Verified combination (Windows x64 real Desktop): DSH `0.4.0-alpha.1`
-  (`dsh-v0.4.0-alpha.1`, commit `e018ed8b99eca2bef24dcd5299146e4e9ab002c4`), BaseMind
+- Workspace directories come from
+  `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`
+  instead of the removed `workspace.path`.
+- The runtime code is unchanged from `0.2.5-alpha.1`; this release only drops the
+  prerelease suffix. The test environment was upgraded to official DSH `0.4.0-rc.1`
+  and the complete repository and Windows x64 real-Desktop checks were rerun.
+- Verified combination (Windows x64 real Desktop): DSH `0.4.0-rc.1`
+  (`dsh-v0.4.0-rc.1`, commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`), BaseMind
   `0.34.0`, Node `24.22.3`. macOS, Linux and Windows ARM64 were **not** verified on
-  real hardware.
-- The `0.2.5` stable release is planned after official DSH reaches the `0.4.0` rc line,
-  using the same base version without the prerelease suffix.
+  real hardware; CI covers unit tests and packing on Windows x64 and Ubuntu x64,
+  which is not a real Desktop run.
 
 See [`CHANGELOG.md`](./CHANGELOG.md) and the
-[`docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md`](./docs/2026-12-24-dsh-v0.4.0-alpha.1-compat-report.md)
-for the compatibility matrix and verification evidence.
+[`docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md`](./docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md)
+for the rc.1 compatibility matrix, complete verification and release record.
 
 ## 0.2.4 (stable)
 
