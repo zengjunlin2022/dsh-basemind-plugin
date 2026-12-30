@@ -284,7 +284,7 @@ finally { Pop-Location }
 
 - 只有 **Windows x64** 實機；macOS、Linux、Windows ARM64 未實機驗證。CI 涵蓋 Windows 與 Ubuntu 的 unit tests／打包，不等於 Desktop 真機。
 - BaseMind 只實測 `0.34.0`；其他版本未實跑。`mcp__basemind__cli` 是插件自帶的唯讀 CLI adapter，不是 BaseMind 0.34.0 `tools/list` 的原始項目（原始清單為 15 verb + 3 agent tools）。
-- 本次版本標記為 `0.2.6-alpha.1`，未發佈（不動 npm `latest`／`next`，不建 tag／Release，不改 README／CHANGELOG）；正式發佈需另案授權。歷史 `0.2.5` 的發佈紀錄見 [`docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md`](./2026-12-27-dsh-v0.4.0-rc.1-compat-report.md)。
+- 本次版本 `0.2.6-alpha.1` 已依 2026-12-30 使用者當次明確授權發佈為 npm `next`（`latest` 維持 `0.2.5`）與 GitHub pre-release `v0.2.6-alpha.1`（Release workflow run `52679365875`、CI run `52679357156`、commit `106e6fd`）；詳見 [`docs/2026-12-30-dsh-v0.4.1-alpha.1-compat-report.md`](./2026-12-30-dsh-v0.4.1-alpha.1-compat-report.md) §8。未修改 README／CHANGELOG，未發佈 stable 版本；歷史 `0.2.5` 的發佈紀錄見 [`docs/2026-12-27-dsh-v0.4.0-rc.1-compat-report.md`](./2026-12-27-dsh-v0.4.0-rc.1-compat-report.md)。
 - ACL 修復覆蓋 `DSH_TEST\workspaces`、`vue3-demo`、`java-demo`、`smoke`（官方腳本；`java-demo`／`smoke` 經 2026-12-30 審查後當次授權補修復）與 `DSH_TEST\temp`（單次授權的可繼承 ACE）；四處 workspace 的 ACL 已由 `acl-after-final-java-smoke.txt` 證實均有 `KENPC\sanny:(F)`（`acl-before-java-smoke-repair.txt` 保留補修復前的狀態）。`smoke` 無 `.git`，其 Agent Mode 的 root 解析到外層 plugin repo（計畫 §1.2 已知行為）；Agent Mode 只在 `vue3-demo`、`java-demo`、`smoke` 實跑 `index_status`，未逐一實跑所有 MCP 工具。
 - 本輪 runtime 驗證完整覆蓋 Legacy（`agentPreset: 'standard'`）的真實模型工具／resources／skill／command／Dashboard／UI／生命週期，以及預設 Agent Mode（`ptc`）在 `vue3-demo`、`java-demo`、`smoke` 的 `run_code` → `tools.mcp__basemind__index_status`（`workspace-write`；`smoke` 無 `.git`，root 解析到外層 plugin repo）；Agent Mode 未逐一實跑所有 MCP 工具。
 - 本機工作樹若存在 ignored `DSH_TEST`，驗證請使用 `npm run verify -- "test/*.test.mjs"`；乾淨 checkout／CI 仍用一般命令。
