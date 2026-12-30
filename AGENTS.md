@@ -152,7 +152,7 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 ### 9.1 環境定位
 
 - 本專案只使用 repo 根目錄下的 `DSH_TEST/`，**只供 `dsh-basemind-plugin` 使用**；不要共用 `D:\02_zengjunlin\DSH_TEST`、其他外掛或專案的測試環境，也不要把本環境的資料寫入正式 DSH。`DSH_TEST/` 已整體列入 `.gitignore`，不提交。
-- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.4.0-rc.1`（commit `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`），DSH package version `0.4.0-rc.1`，被測插件 `0.2.5`；Node `24.22.3`、pnpm `11.28.5`。已在 Windows x64 完成 Desktop 實機驗證；macOS／Linux／ARM64 未實機驗證。
+- 測試源碼在 `DSH_TEST/src/deepseek-harness`，checkout tag `dsh-v0.4.1-alpha.1`（commit `c66d0951286d8351e85186dc50d660ae2703ba4c`），DSH package version `0.4.1-alpha.1`，被測插件 `0.2.6-alpha.1`；Node `24.22.3`、pnpm `11.28.5`。已在 Windows x64 完成 Desktop 實機驗證（含預設 Agent Mode 與 Legacy）；macOS／Linux／ARM64 未實機驗證。
 - 完整架構、首次建立、日常操作、相容性注意事項與排錯見 [docs/runbook.md](./docs/runbook.md)。絕對路徑只是本機配置，不得硬編碼進產品源碼、manifest 或 CI；其他專案使用自己的等效隔離環境。
 - 正式 DSH Desktop（`C:\Users\sanny\.dsh`、已安裝的 Desktop）只用於日常工作與已發布版本；不得在正式 DSH 做插件運行時開發測試。
 
@@ -165,6 +165,8 @@ DSH 插件契約優先查官方文件及目標 runtime 的實際服務介面，�
 - 任何停止／重啟只允許針對本 `DSH_TEST` 擁有的程序；腳本以絕對路徑前綴證明歸屬並核對 PID 建立時間，不得按名稱批次終止，也不得動正式 DSH、其他專案環境或正式 BaseMind daemon。
 - `start-test.ps1` 只對這個測試實例設定 `ELECTRON_DISABLE_SANDBOX=1`：repo 工作區繼承的 Windows write-ACL 會讓 Chromium sandbox 無法啟動。不得為此手改 ACL／清除 Deny ACE，也不得把此設定帶到正式 Desktop。
 - repo 工作區與 `DSH_TEST` 也繼承 Windows 的 Low mandatory integrity label，從 `DSH_TEST` 啟動的 Electron 程序因此以 Low integrity 執行，無法寫入預設 Medium integrity 的 `%TEMP%`。`_test-env.ps1` 只把本測試進程樹的 `TEMP`／`TMP` 指到 `DSH_TEST\temp`，讓 `dsh-subprocess-*` 暫存目錄可建立；不改 ACL，也不把這個設定帶到正式 Desktop。
+- **Agent Mode 工作區 ACL 修復例外（2026-12-30）**：DSH 0.4.1 預設 Agent Mode（`ptc`）的 `sandbox-local` 在 `workspace-write` 下會對工作區目錄與每個 session 的私有 temp 目錄 materialize 寫入 grant，需要目前登入使用者對目標目錄具備有效 `WRITE_DAC` 與 `WRITE_OWNER`。本專案僅允許以官方 `diagnose-windows-sandbox-acl` 腳本（unconfined）針對實際失敗的 `DSH_TEST\workspaces` 或其子目錄修復：腳本須先備份、列出 rollback 指令、保留原 deny ACE 與 owner、只加目前登入使用者 full-control allow ACE。2026-12-30 已依序修復 `DSH_TEST\workspaces`、`DSH_TEST\workspaces\vue3-demo`、`DSH_TEST\workspaces\java-demo`、`DSH_TEST\workspaces\smoke`（`java-demo`／`smoke` 經審查後當次明確授權補修復）；備份、報告與 rollback 指令在 `DSH_TEST\archive\acl-repair-20261230\`（含 `vue3-demo\`、`java-demo\`、`smoke\` 子目錄）。Agent Mode 已以真實模型在 `vue3-demo`、`java-demo`、`smoke` 執行 `run_code` → `index_status` 驗證成功（`smoke` 無 `.git`，root 解析到外層 plugin repo）。不得手改 ACL、不得刪除 deny ACE、不得改 owner、不得把 `-AllowRoot` 擴大到祖先或 `DSH_TEST` 以外，也不得套用到正式環境或整個 repo。
+- **`DSH_TEST\temp` 的可繼承 ACE（2026-12-30 經使用者明確授權）**：DSH 每個 session 在 `DSH_TEST\temp` 建立隨機 `dsh-*` 私有 temp 目錄並對它 materialize grant，新子目錄必須繼承 `WRITE_OWNER`。經使用者當次明確授權，已先備份原 DACL（`DSH_TEST\archive\acl-repair-20261230\temp-inheritable\temp-acl-backup.sddl`；rollback 腳本 `rollback-temp-acl.ps1`）並僅對 `DSH_TEST\temp` 新增一條 `KENPC\sanny:(OI)(CI)(F)`；原 deny ACE、Low label 與 owner 保留。此為單次授權例外，不得自行套用到其他目錄、祖先或正式環境；後續任何 ACL 變更仍需當次明確授權。
 
 ### 9.3 BaseMind 隔離規則
 
